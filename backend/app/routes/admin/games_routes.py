@@ -1,7 +1,8 @@
 # app/routes/admin/games_routes.py
 from datetime import datetime
 import logging
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, Response, request, jsonify
+from app.services.admin.report_service import build_games_report, list_active_games
 from app.security.guards import current_user_id, protect_blueprint_admin
 from app.db.database import db  # <- tu SQLAlchemy()
 from app.services.admin.games_service import (
@@ -52,6 +53,46 @@ def admin_list_games():
     finally:
         if conn:
             conn.close()                       # ✅ cerrar
+
+# GET /api/admin/games/report/active  → juegos disponibles para el reporte
+@admin_games_bp.get("/report/active")
+def admin_report_games():
+    conn = None
+    try:
+        conn = db.engine.raw_connection()
+        return jsonify({"items": list_active_games(conn)}), 200
+    except Exception:
+        return _server_error(request.endpoint or "")
+    finally:
+        if conn:
+            conn.close()
+
+# GET /api/admin/games/report/pdf[?game_id=N]  → sin game_id: todos los activos
+@admin_games_bp.get("/report/pdf")
+def admin_report_pdf():
+    raw = request.args.get("game_id")
+    try:
+        game_id = int(raw) if raw else None
+    except ValueError:
+        return jsonify({"error": "game_id inválido"}), 400
+
+    conn = None
+    try:
+        conn = db.engine.raw_connection()
+        games = list_active_games(conn, game_id)
+        if not games:
+            return jsonify({"error": "No hay juegos activos con números reservados"}), 404
+        pdf = build_games_report(conn, games)
+        name = f"Revision-juego-{game_id}.pdf" if game_id else "Revision-juegos-activos.pdf"
+        return Response(pdf, mimetype="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        })
+    except Exception:
+        return _server_error(request.endpoint or "")
+    finally:
+        if conn:
+            conn.close()
 
 # GET /api/admin/games/lotteries
 @admin_games_bp.get("/lotteries")
