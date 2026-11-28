@@ -341,7 +341,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                       flex: 2,
                     ),
                     WebColumn(
-                      'Fecha',
+                      'Reservó',
                       (p) => CellText(
                         [
                           p.playedDate,
