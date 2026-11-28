@@ -42,3 +42,6 @@ prometheus_client==0.24.1
 
 # Exportación Excel (panel admin)
 openpyxl==3.1.5
+
+# Reporte PDF de juegos (panel admin)
+reportlab==5.1.2
