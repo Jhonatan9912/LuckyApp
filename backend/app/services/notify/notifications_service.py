@@ -24,7 +24,7 @@ def list_notifications(conn, user_id: int, unread_only: bool, page: int, per_pag
                 (data->>'game_id')::int        AS game_id,
                 NULLIF(REPLACE(data->>'winning_number','-',''),'')::int AS winning_number,
 
-                to_char(created_at,'YYYY-MM-DD HH24:MI:SS') AS created_at,
+                to_char(created_at AT TIME ZONE 'America/Bogota','YYYY-MM-DD HH24:MI:SS') AS created_at,
                 read_at IS NOT NULL            AS read
             FROM public.notifications
             {where}
