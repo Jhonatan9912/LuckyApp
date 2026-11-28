@@ -542,7 +542,7 @@ Transform.translate(
     final canReserve = isPremium && (subs.maxDigits ?? 0) >= uiDigits;
 
     // Mientras carga la suscripción: mostrar JUGAR (preview local)
-    if (subs.loading || subs.activating) {
+    if ((subs.loading || subs.activating) && !canReserve) {
       if (!_ctrl.hasPlayedOnce) {
         return PlayButton(
           onPressed: () async {
@@ -576,7 +576,7 @@ Transform.translate(
       return ActionButtons(
         onAdd: () async {
           final out = await _ctrl.add();
-          if (!mounted) return;
+          if (!mounted || out.code == 'BUSY') return;
 
           if (out.ok) {
             if (out.code == 'REPLACED' && out.message != null) {
@@ -616,7 +616,10 @@ Transform.translate(
       return PlayButton(
         onPressed: () async {
           if (!_ctrl.animating && !_ctrl.saving) {
-            await _ctrl.generateLocalPreview();
+            final result = await _ctrl.play();
+            if (mounted && result == GenerateState.error) {
+              await _showError(_ctrl.playErrorMessage);
+            }
           }
         },
         key: const ValueKey('play_pro'),

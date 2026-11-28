@@ -60,6 +60,13 @@ class DashboardController extends ChangeNotifier {
   bool _hasAddedFinal = false;
   bool _saving = false;
   bool _reserving = false;
+  bool _addInProgress = false;
+  String? _generateError;
+
+  /// Mensaje para el jugador cuando JUGAR no pudo mostrar números.
+  String get playErrorMessage =>
+      _generateError ??
+      'No pudimos cargar los números disponibles. Revisa tu conexión e inténtalo de nuevo.';
   bool _sessionReady = false;
   int? _lastReservedUserId;
   int? _gameId; // id del juego actual desde backend
@@ -151,7 +158,7 @@ final Map<GameMode, List<int>> _numbersByMode = {
 
 
 void setGameMode(GameMode value) {
-  if (_mode == value) return;
+  if (_mode == value || _addInProgress) return; // no cambiar a mitad de reserva
 
   _mode = value;
 
@@ -649,6 +656,9 @@ for (var i = 0; i < attempts; i++) {
     digits: digitsPerBall,
   );
 
+  _generateError =
+      res['code'] == 'NO_NUMBERS' ? res['message']?.toString() : null;
+
   if (res['ok'] == true) {
     final d = (res['data'] as Map<String, dynamic>? ?? {});
     final gidDynamic = d['game_id'];
@@ -727,6 +737,16 @@ _numbersByMode[_mode] = List<int>.from(_generated);
 }
 
 
+/// Botón JUGAR con plan: muestra solo números libres según el servidor.
+Future<GenerateState> play() async {
+  if (_animating || _saving || _reserving) return GenerateState.error;
+  final result = await generateAnimatedNumbers();
+  if (result == GenerateState.error) {
+    _setHasPlayedOnce(false); // vuelve a mostrar JUGAR
+  }
+  return result;
+}
+
 Future<GenerateState> openFreshGame({int attempts = 3}) async {
   // El backend ya no devuelve juegos cerrados,
   // solo pedimos un juego nuevo respetando selección previa (si existe).
@@ -776,6 +796,12 @@ debugPrint('[RETRY] mode=$_mode digitsPerBall=$digitsPerBall');
 
   // Si el backend falla, hacemos fallback a preview local
   if (result == GenerateState.error) {
+    // Con plan nunca se muestran números sin verificar: se conservan los actuales
+    if (_isPremium && digitsPerBall <= _maxDigitsAllowed) {
+      _setNumbers(prevNumbers);
+      _setShowFinalButtons(prevShowFinalButtons);
+      return;
+    }
     debugPrint(
       '[RETRY] generateAnimatedNumbers ERROR → usando preview local.',
     );
@@ -834,7 +860,39 @@ debugPrint('[PREVIEW] generated=$_generated');
 }
 
 // ======= RESERVAR/CONFIRMAR =======
+/// Una sola reserva a la vez, y la pantalla nunca queda bloqueada si algo falla.
 Future<ReserveOutcome> add() async {
+  if (_addInProgress) {
+    return const ReserveOutcome(ok: false, code: 'BUSY');
+  }
+  _addInProgress = true;
+  try {
+    return await _reserveSelection();
+  } catch (e, st) {
+    debugPrint('[ADD] error inesperado: $e\n$st');
+    _discardUnconfirmed();
+    return const ReserveOutcome(
+      ok: false,
+      code: 'UNKNOWN',
+      message: 'No pudimos completar la reserva. Inténtalo de nuevo.',
+    );
+  } finally {
+    _addInProgress = false;
+    if (_saving) _setSaving(false);
+    if (_reserving) _setReserving(false);
+    if (_currentBigBall != null) _setCurrentBigBall(null);
+  }
+}
+
+/// Quita de la pantalla las balotas que no quedaron reservadas.
+void _discardUnconfirmed() {
+  if (_hasAddedFinal) return;
+  _displayedBalls.clear();
+  _setShowActionIcons(false);
+  _setHasAdded(false);
+}
+
+Future<ReserveOutcome> _reserveSelection() async {
   debugPrint('[ADD] isPremium=$_isPremium, gameId=$_gameId');
 
   if (_authToken == null || _authToken!.isEmpty) {
@@ -905,6 +963,9 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   final prevNumbers = (prevRaw == null) ? null : List<int>.from(prevRaw);
 
 
+  // Oculta los botones desde ya para que no se pueda tocar dos veces
+  _setReserving(true);
+
   // Liberar reserva previa
   final releaseOutcome = await _releasePreviousIfNeeded();
   if (releaseOutcome != null && !releaseOutcome.ok) {
@@ -912,7 +973,6 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   }
 
   // Animación de reserva
-  _setReserving(true);
   _displayedBalls.clear();
   _setShowActionIcons(false);
   _setHasAdded(true);
@@ -920,11 +980,11 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   for (final number in _numbers) {
     _setCurrentBigBall(number);
     await SoundHelper.playPopSound();
-    await Future.delayed(const Duration(seconds: 1));
+    await Future.delayed(const Duration(milliseconds: 600));
     _setCurrentBigBall(null);
     _displayedBalls.add(number);
     notifyListeners();
-    await Future.delayed(const Duration(milliseconds: 300));
+    await Future.delayed(const Duration(milliseconds: 150));
   }
 
   _setShowActionIcons(true);
@@ -943,13 +1003,30 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   // ============================
   _setSaving(true);
 
-  final res = await _gamesApi.commit(
+  var res = await _gamesApi.commit(
     gameId: _gameId,          // 👈 se permite null
     numbers: _numbers,
     token: _authToken,
     xUserId: null,
     digits: digitsPerBall,   // 👈 importante
   );
+
+  // Con internet lento el servidor puede haber guardado aunque no llegue respuesta
+  if (res['code'] == 'NETWORK_ERROR') {
+    final check = await _gamesApi.getMySelection(
+      token: _authToken,
+      digits: digitsPerBall,
+    );
+    final saved = check['data'];
+    if (check['ok'] == true &&
+        saved is Map &&
+        listEquals(
+          (saved['numbers'] as List?)?.map((e) => (e as num).toInt()).toList(),
+          _numbers,
+        )) {
+      res = {'ok': true, 'data': Map<String, dynamic>.from(saved)};
+    }
+  }
 
   _setSaving(false);
   _setReserving(false);
@@ -958,6 +1035,11 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   if (res['ok'] == true) {
     final data = (res['data'] as Map<String, dynamic>? ?? {});
     _setHasAddedFinal(true);
+
+    // El servidor indica en qué juego quedó la reserva
+    _gameId = (data['game_id'] as num?)?.toInt() ?? _gameId;
+    _gameIdByMode[_mode] = _gameId;
+    _numbersByMode[_mode] = List<int>.from(_numbers);
 
     _lastReservedGameId = _gameId;
     _lastReservedNumbers = List<int>.from(_numbers);
@@ -1127,10 +1209,11 @@ if (_mode == GameMode.digits2) {
   }
 
   if (code == 'NETWORK_ERROR') {
+    _discardUnconfirmed();
     return const ReserveOutcome(
       ok: false,
       code: 'NETWORK_ERROR',
-      message: 'No hay conexión con el servidor.',
+      message: 'No hay conexión con el servidor. Inténtalo de nuevo.',
     );
   }
 

@@ -176,6 +176,8 @@ Future<Map<String, dynamic>> commitByMode({
     'numbers': numbers,
     'digits': (mode == GameMode.quinta) ? 5 : mode.baseDigits,
     'mode': mode.apiValue,
+    // Si el juego se llenó, el servidor reserva los mismos números en el abierto
+    'allow_game_switch': true,
   };
 
   if (gameId != null) {

@@ -161,12 +161,28 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
   }
 
   Future<void> _play() async {
-    if (!_ctrl.animating && !_ctrl.saving) await _ctrl.generateLocalPreview();
+    if (_ctrl.animating || _ctrl.saving) return;
+    // Sin plan para este modo: solo vista previa local
+    final subs = context.read<SubscriptionProvider>();
+    final canReserve =
+        subs.isPremium && (subs.maxDigits ?? 0) >= _ctrl.digitsPerBall;
+    if (!canReserve) {
+      await _ctrl.generateLocalPreview();
+      return;
+    }
+    final result = await _ctrl.play();
+    if (mounted && result == GenerateState.error) {
+      WebAlerts.toast(
+        _ctrl.playErrorMessage,
+        title: 'Aviso',
+        tone: AlertTone.warning,
+      );
+    }
   }
 
   Future<void> _reserve() async {
     final out = await _ctrl.add();
-    if (!mounted) return;
+    if (!mounted || out.code == 'BUSY') return;
 
     if (out.ok) {
       if (out.code == 'REPLACED' && out.message != null) {
