@@ -1,4 +1,6 @@
 # app/services/admin/games_service.py
+import threading
+from flask import current_app
 from typing import Any, Dict, List, Optional
 from app.services.notify.push_sender import send_bulk_push
 
@@ -486,16 +488,105 @@ def set_winning_number(conn, game_id: int, winning_number: int, admin_user_id: i
             JOIN public.games g ON g.id = gn.game_id
             WHERE gn.game_id = %(gid)s
               AND gn.taken_by IS NOT NULL
+              AND gn.taken_by NOT IN (
+                  SELECT w.taken_by FROM public.game_numbers w
+                  WHERE w.game_id = %(gid)s AND w.number = %(num)s
+                    AND w.taken_by IS NOT NULL
+              )
             """,
             {"gid": game_id, "num": winning_number},
         )
+
+        # 5.1) Aviso especial para quien ganó
+        cur.execute(
+            """
+            INSERT INTO public.notifications (user_id, title, body, data)
+            SELECT DISTINCT
+                   gn.taken_by,
+                   CONCAT('¡Eres el ganador del juego #', g.id, '!'),
+                   CONCAT(
+                       '¡Felicidades! Ganaste con el número ',
+                       CASE
+                       WHEN COALESCE(g.digits, 3) = 5 THEN
+                           LEFT(LPAD(%(num)s::text, 5, '0'), 4) || '-' || RIGHT(LPAD(%(num)s::text, 5, '0'), 1)
+                       ELSE
+                           LPAD(%(num)s::text, COALESCE(g.digits, 3), '0')
+                       END
+                   ),
+                   jsonb_build_object(
+                       'type', 'you_won',
+                       'game_id', g.id,
+                       'winning_number', %(num)s,
+                       'digits', COALESCE(g.digits, 3)
+                   )
+            FROM public.game_numbers gn
+            JOIN public.games g ON g.id = gn.game_id
+            WHERE gn.game_id = %(gid)s
+              AND gn.number = %(num)s
+              AND gn.taken_by IS NOT NULL
+            """,
+            {"gid": game_id, "num": winning_number},
+        )
+
+        # 5.2) Textos y celulares para el aviso push (se envía tras el commit)
+        pushes = _winner_pushes(cur, game_id, winning_number, digits)
 
         # 6) Devolver el juego actualizado
         cur.execute(_SQL_ONE_GAME, {"id": game_id})
         item = _fetch_one_dict(cur)
 
     conn.commit()
+    _send_pushes_in_background(pushes)
     return item
+
+
+def _winner_pushes(cur, game_id: int, winning_number: int, digits: int) -> list:
+    """[(tokens, título, texto, data)] para ganadores y demás participantes."""
+    shown = str(winning_number).zfill(digits)
+    if digits == 5:
+        shown = f"{shown[:4]}-{shown[4]}"
+
+    cur.execute("""
+        SELECT dt.device_token,
+               BOOL_OR(gn.number = %(num)s) AS won
+        FROM public.game_numbers gn
+        JOIN device_tokens dt ON dt.user_id = gn.taken_by
+        WHERE gn.game_id = %(gid)s AND COALESCE(dt.revoked, FALSE) = FALSE
+        GROUP BY dt.device_token
+    """, {"gid": game_id, "num": winning_number})
+    rows = cur.fetchall()
+
+    data = {"game_id": str(game_id), "winning_number": str(winning_number),
+            "digits": str(digits)}
+    pushes = []
+    winners = [str(r[0]) for r in rows if r[1]]
+    others = [str(r[0]) for r in rows if not r[1]]
+    if winners:
+        pushes.append((winners, "🏆 ¡Eres el ganador!",
+                       f"Ganaste el juego #{game_id} con el número {shown}",
+                       {**data, "type": "you_won"}))
+    if others:
+        pushes.append((others, f"Resultado del juego #{game_id}",
+                       f"El número ganador es {shown}",
+                       {**data, "type": "winner_announced"}))
+    return pushes
+
+
+def _send_pushes_in_background(pushes: list) -> None:
+    """Enviar uno a uno tarda: el administrador no debe esperar."""
+    if not pushes:
+        return
+    app = current_app._get_current_object()
+
+    def _send():
+        with app.app_context():
+            for tokens, title, body, data in pushes:
+                try:
+                    send_bulk_push(tokens, title, body, data=data)
+                except Exception:
+                    app.logger.exception("winner push failed")
+
+    threading.Thread(target=_send, daemon=True).start()
 
 
 # ---------- eliminar ----------

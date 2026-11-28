@@ -1,12 +1,15 @@
 # backend/app/services/games/games_service.py
 from typing import List, Tuple
+from flask import current_app
 from sqlalchemy import text
 from app.db.database import db
 from app.models.game_models import Game
 from app.subscriptions.models import UserSubscription
 from sqlalchemy import or_
 from datetime import datetime, timezone
+import logging
 import random
+import threading
 
 # Generador criptográfico: los números no se pueden predecir observando sorteos previos
 _rng = random.SystemRandom()
@@ -168,6 +171,87 @@ def _hold_free_numbers(user_id: int, game_id: int | None, digits: int) -> List[i
             VALUES (:digits, :n, :uid, NOW() + make_interval(mins => :mins))
         """), {"digits": digits, "n": n, "uid": user_id, "mins": HOLD_MINUTES})
     return numbers
+
+# ===== Aviso de sorteo programado para quien reserva después =====
+def _add_schedule_notification(user_id: int, game_id: int) -> dict | None:
+    """
+    Crea el mismo aviso 'schedule_set' que genera el administrador al programar.
+    Devuelve sus datos, o None si el juego no está programado o ya tenía el aviso.
+    Un fallo aquí nunca debe tumbar la reserva.
+    """
+    try:
+        with db.session.begin_nested():
+            row = db.session.execute(text("""
+                WITH sched AS (
+                    SELECT g.id,
+                           COALESCE(l.name, g.lottery_name, '') AS lottery,
+                           to_char(g.scheduled_date, 'YYYY-MM-DD') AS d,
+                           to_char(g.scheduled_time, 'HH24:MI') AS t
+                    FROM games g
+                    LEFT JOIN lotteries l ON l.id = g.lottery_id
+                    WHERE g.id = :gid
+                      AND g.scheduled_date IS NOT NULL
+                      AND g.scheduled_time IS NOT NULL
+                      AND g.winning_number IS NULL
+                )
+                INSERT INTO notifications (user_id, title, body, data)
+                SELECT :uid,
+                       CONCAT('Juego #', s.id, ' programado'),
+                       CONCAT('El administrador ha indicado que se jugará con la lotería ',
+                              s.lottery, ' el ', s.d, ' a las ', s.t),
+                       jsonb_build_object('type', 'schedule_set', 'game_id', s.id,
+                                          'lottery', s.lottery, 'date', s.d, 'time', s.t)
+                FROM sched s
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM notifications n
+                    WHERE n.user_id = :uid
+                      AND n.data->>'type' = 'schedule_set'
+                      AND n.data->>'game_id' = s.id::text
+                      AND n.data->>'lottery' = s.lottery
+                      AND n.data->>'date' = s.d
+                      AND n.data->>'time' = s.t
+                )
+                RETURNING data->>'game_id', data->>'lottery', data->>'date', data->>'time'
+            """), {"uid": user_id, "gid": game_id}).first()
+    except Exception:
+        logging.getLogger(__name__).exception("schedule notification failed")
+        return None
+
+    if row is None:
+        return None
+    return {"game_id": int(row[0]), "lottery": row[1], "date": row[2], "time": row[3]}
+
+def _user_push_tokens(user_id: int) -> list[str]:
+    try:
+        with db.session.begin_nested():
+            rows = db.session.execute(text("""
+                SELECT device_token FROM device_tokens
+                WHERE user_id = :uid AND COALESCE(revoked, FALSE) = FALSE
+            """), {"uid": user_id}).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+    except Exception:
+        logging.getLogger(__name__).exception("push tokens lookup failed")
+        return []
+
+def _send_push_in_background(tokens: list[str], notice: dict) -> None:
+    """El push puede tardar varios segundos: no debe demorar la reserva."""
+    app = current_app._get_current_object()
+
+    def _send():
+        try:
+            with app.app_context():
+                send_bulk_push(
+                    tokens,
+                    f"Juego #{notice['game_id']} programado",
+                    f"{notice['lottery']} · {notice['date']} {notice['time']}",
+                    # FCM solo admite textos en data
+                    data={"type": "schedule_set", "screen": "game_detail",
+                          **{k: str(v) for k, v in notice.items()}},
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("schedule push failed")
+
+    threading.Thread(target=_send, daemon=True).start()
 
 def find_active_unscheduled_game_id(digits: int = 3) -> int | None:
     """
@@ -523,7 +607,14 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
             # Garantiza que exista el siguiente juego abierto y sin programar
             _ = get_or_create_active_unscheduled_game_id(digits=digits, user_id=user_id)
 
+        # Si el sorteo ya estaba programado, avisar también a quien reserva después
+        schedule_notice = _add_schedule_notification(user_id, game_id)
+        push_tokens = _user_push_tokens(user_id) if schedule_notice else []
+
         db.session.commit()
+
+        if push_tokens:
+            _send_push_in_background(push_tokens, schedule_notice)
 
         return {
             "ok": True,
