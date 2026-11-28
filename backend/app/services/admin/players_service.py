@@ -5,6 +5,14 @@ from app.db.database import db
 
 State = Literal["active", "historical", "all"]
 
+# La programación del sorteo se guarda en hora de Colombia; el servidor corre en UTC
+_SQL_IS_LOCKED = """
+    (winning_number IS NOT NULL OR COALESCE(
+        scheduled_date + COALESCE(scheduled_time, TIME '23:59:59')
+            <= (NOW() AT TIME ZONE 'America/Bogota'),
+        FALSE))
+"""
+
 def list_players(q: str, page: int, per_page: int, state: State = "active") -> Dict[str, Any]:
     """
     Devuelve una fila por (player=taken_by, game_id) con:
@@ -35,8 +43,8 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
         g.id                                  AS game_id,
         g.digits                              AS digits,              -- 👈 NUEVO
         COALESCE(l.name, g.lottery_name)      AS lottery_name,
-        to_char(g.played_at, 'YYYY-MM-DD')    AS played_date,
-        to_char(g.played_at, 'HH24:MI')       AS played_time,
+        to_char(((MIN(gn.taken_at) AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota'), 'YYYY-MM-DD') AS played_date,
+        to_char(((MIN(gn.taken_at) AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota'), 'HH24:MI')    AS played_time,
         ARRAY_AGG(gn.number ORDER BY gn.position) AS numbers
 
         FROM public.game_numbers gn
@@ -47,10 +55,8 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
           {state_where}
         GROUP BY
           u.id, u.name, u.public_code,
-          g.id, COALESCE(l.name, g.lottery_name),
-          to_char(g.played_at, 'YYYY-MM-DD'),
-          to_char(g.played_at, 'HH24:MI')
-        ORDER BY g.played_at DESC, g.id DESC
+          g.id, COALESCE(l.name, g.lottery_name)
+        ORDER BY g.id DESC, MIN(gn.taken_at) DESC, u.id
         LIMIT :limit OFFSET :offset
     """)
 
@@ -75,8 +81,8 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
         g.id                                  AS game_id,
         g.digits                              AS digits,              -- 👈 NUEVO
         COALESCE(l.name, g.lottery_name)      AS lottery_name,
-        to_char(g.played_at, 'YYYY-MM-DD')    AS played_date,
-        to_char(g.played_at, 'HH24:MI')       AS played_time,
+        to_char(((MIN(gn.taken_at) AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota'), 'YYYY-MM-DD') AS played_date,
+        to_char(((MIN(gn.taken_at) AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota'), 'HH24:MI')    AS played_time,
         ARRAY_AGG(gn.number ORDER BY gn.position) AS numbers
 
         FROM public.game_numbers gn
@@ -99,10 +105,8 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
           {state_where}
         GROUP BY
           u.id, u.name, u.public_code,
-          g.id, COALESCE(l.name, g.lottery_name),
-          to_char(g.played_at, 'YYYY-MM-DD'),
-          to_char(g.played_at, 'HH24:MI')
-        ORDER BY g.played_at DESC, g.id DESC
+          g.id, COALESCE(l.name, g.lottery_name)
+        ORDER BY g.id DESC, MIN(gn.taken_at) DESC, u.id
         LIMIT :limit OFFSET :offset
     """)
 
@@ -165,12 +169,12 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
 def delete_player_numbers(game_id: int, user_id: int) -> int:
     """
     Elimina todas las balotas (rows) del jugador 'user_id' en el juego 'game_id'.
-    Bloquea si el juego ya alcanzó su fecha/hora (played_at <= NOW()).
+    Bloquea si el juego tiene ganador o ya pasó la hora del sorteo.
     Retorna la cantidad eliminada.
     """
     # 🔒 Bloqueo por fecha/hora del juego
     is_locked = db.session.execute(
-        text("SELECT (played_at <= NOW()) FROM games WHERE id = :gid"),
+        text(f"SELECT {_SQL_IS_LOCKED} FROM games WHERE id = :gid"),
         {"gid": game_id},
     ).scalar()
     if is_locked is None:
@@ -209,15 +213,15 @@ def update_player_numbers(game_id: int, user_id: int, numbers: List[str]) -> Lis
     - Valida formato según digits del juego (3 o 4 dígitos).
     - Valida duplicados en el payload.
     - Valida que no estén tomadas por OTRO jugador.
-    - Bloquea si el juego ya llegó a su fecha/hora (played_at <= NOW()).
+    - Bloquea si el juego tiene ganador o ya pasó la hora del sorteo.
     - Reemplaza (delete + insert) de forma transaccional.
     Retorna la lista final (int) guardada.
     """
     # --- Obtener digits del juego + si está bloqueado ---
     row = db.session.execute(
-        text("""
+        text(f"""
             SELECT
-              (played_at <= NOW()) AS is_locked,
+              {_SQL_IS_LOCKED} AS is_locked,
               COALESCE(digits, 3) AS digits
             FROM games
             WHERE id = :gid
@@ -273,6 +277,11 @@ def update_player_numbers(game_id: int, user_id: int, numbers: List[str]) -> Lis
 
     # --- Reemplazo atómico ---
     try:
+        # Se conserva la hora original de la reserva
+        reserved_at = db.session.execute(
+            text("SELECT MIN(taken_at) FROM game_numbers WHERE game_id = :gid AND taken_by = :uid"),
+            {"gid": game_id, "uid": user_id},
+        ).scalar()
         db.session.execute(
             text("DELETE FROM game_numbers WHERE game_id = :gid AND taken_by = :uid"),
             {"gid": game_id, "uid": user_id},
@@ -281,9 +290,9 @@ def update_player_numbers(game_id: int, user_id: int, numbers: List[str]) -> Lis
             db.session.execute(
                 text("""
                     INSERT INTO game_numbers (game_id, taken_by, position, number, taken_at)
-                    VALUES (:gid, :uid, :pos, :num, NOW())
+                    VALUES (:gid, :uid, :pos, :num, COALESCE(:at, NOW()))
                 """),
-                {"gid": game_id, "uid": user_id, "pos": pos, "num": num},
+                {"gid": game_id, "uid": user_id, "pos": pos, "num": num, "at": reserved_at},
             )
         db.session.commit()
         return ints

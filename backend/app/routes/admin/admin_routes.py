@@ -1,6 +1,6 @@
 # app/routes/admin/admin_routes.py
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from flask import jsonify, current_app, Response, send_file
 from flask_jwt_extended import jwt_required, get_jwt, get_jwt_identity
 from sqlalchemy import text
@@ -118,7 +118,7 @@ def export_active_games():
     ws.title = "Juegos Activos"
 
     # Fila 1: título general del reporte
-    generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    generated = datetime.now(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d %H:%M (Colombia)")
     ws.merge_cells("A1:E1")
     title_cell = ws["A1"]
     title_cell.value = f"Reporte de Juegos Activos  —  {generated}"
@@ -242,7 +242,7 @@ def export_active_games():
     wb.save(buf)
     buf.seek(0)
 
-    filename = f"juegos_activos_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M')}.xlsx"
+    filename = f"juegos_activos_{datetime.now(timezone(timedelta(hours=-5))).strftime('%Y%m%d_%H%M')}.xlsx"
     return send_file(
         buf,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

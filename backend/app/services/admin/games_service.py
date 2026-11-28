@@ -40,8 +40,8 @@ SELECT
   (
     COALESCE(
       g.scheduled_date::timestamp + COALESCE(g.scheduled_time, '00:00'::time),
-      g.played_at
-    ) < NOW()
+      (g.played_at AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota'
+    ) < (NOW() AT TIME ZONE 'America/Bogota')
   ) AS locked
 FROM public.games g
 WHERE g.id = %(id)s
