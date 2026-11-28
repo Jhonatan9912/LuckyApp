@@ -52,6 +52,10 @@ class PlayerPlayPage extends StatelessWidget {
     final subs = context.watch<SubscriptionProvider>();
     final maxDigits = subs.maxDigits ?? 0;
     final digits = ctrl.digitsPerBall;
+    final canReserve = subs.isPremium && maxDigits >= digits;
+    // Con la reserva ya visible en las balotas no se repiten sus números
+    final reservedOnStage =
+        ctrl.hasAdded && !currentGameClosed && ctrl.displayedBalls.isNotEmpty;
 
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,7 +68,11 @@ class PlayerPlayPage extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         if (!hydrating)
-          ScheduledGamesCard(history: ctrl.history, digits: digits),
+          ScheduledGamesCard(
+            history: ctrl.history,
+            digits: digits,
+            shownGameId: reservedOnStage ? ctrl.gameId : null,
+          ),
         _DrawStage(
           ctrl: ctrl,
           hydrating: hydrating,
@@ -75,14 +83,16 @@ class PlayerPlayPage extends StatelessWidget {
           onRetry: onRetry,
           onOpenPlans: onOpenPlans,
         ),
-        const SizedBox(height: 18),
-        _ReservationPanel(
-          ctrl: ctrl,
-          hydrating: hydrating,
-          closed: currentGameClosed,
-          canReserve: subs.isPremium && maxDigits >= digits,
-          onOpenPlans: onOpenPlans,
-        ),
+        if (!(canReserve && reservedOnStage)) ...[
+          const SizedBox(height: 18),
+          _ReservationPanel(
+            ctrl: ctrl,
+            hydrating: hydrating,
+            closed: currentGameClosed,
+            canReserve: canReserve,
+            onOpenPlans: onOpenPlans,
+          ),
+        ],
       ],
     );
 
@@ -512,7 +522,7 @@ class _ReservationPanel extends StatelessWidget {
           Text(
             ctrl.reserving
                 ? 'Guardando tu reserva…'
-                : 'Estos números ya están a tu nombre. Te avisaremos cuando se programe el sorteo.',
+                : 'Estos números ya están a tu nombre.',
             style: WebPalette.body(13.5),
           ),
         ],

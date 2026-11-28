@@ -14,6 +14,7 @@ import 'package:base_app/data/api/auth_api.dart';
 import 'package:base_app/data/session/session_manager.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
+import 'package:base_app/presentation/screens/admin_dashboard/widgets/games_report.dart';
 
 import '../alerts/web_alerts.dart';
 import '../shell/web_shell_layout.dart';
@@ -123,6 +124,44 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
     }
   }
 
+  Future<void> _pdfReport() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final games = await fetchActiveGames();
+      if (!mounted) return;
+      if (games.isEmpty) {
+        WebAlerts.toast(
+          'No hay juegos activos con números reservados.',
+          title: 'Reporte PDF',
+          tone: AlertTone.info,
+        );
+        return;
+      }
+      final choice = await pickReportGame(context, games);
+      if (choice == null) return;
+      final file = await fetchGamesReport(choice == 0 ? null : choice);
+      downloadBytesInBrowser(
+        file.bytes,
+        fileName: file.name,
+        mimeType: 'application/pdf',
+      );
+      WebAlerts.toast(
+        'Se descargó ${file.name}',
+        title: 'Reporte listo',
+        tone: AlertTone.success,
+      );
+    } catch (e) {
+      await WebAlerts.dialog(
+        title: 'No se pudo descargar',
+        message: '$e',
+        tone: AlertTone.error,
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Future<void> _logout() async {
     final ok = await AppDialogs.confirmPlain(
       context: context,
@@ -169,6 +208,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             refCtrl: _refCtrl,
             onGo: _go,
             onExport: _export,
+            onPdfReport: _pdfReport,
           ),
           _Section.users => AdminUsersPage(ctrl: _ctrl),
           _Section.games => AdminGamesPage(ctrl: _ctrl),
@@ -197,6 +237,11 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
           onLogout: _logout,
           actions: [
             WebIconButton(
+              icon: Icons.picture_as_pdf_outlined,
+              tooltip: 'Reporte de juegos (PDF)',
+              onPressed: _exporting ? null : _pdfReport,
+            ),
+            WebIconButton(
               icon: _exporting
                   ? Icons.hourglass_top_rounded
                   : Icons.file_download_outlined,
@@ -216,12 +261,14 @@ class _Overview extends StatelessWidget {
   final ReferralsController refCtrl;
   final ValueChanged<_Section> onGo;
   final VoidCallback onExport;
+  final VoidCallback onPdfReport;
 
   const _Overview({
     required this.ctrl,
     required this.refCtrl,
     required this.onGo,
     required this.onExport,
+    required this.onPdfReport,
   });
 
   String _k(List<String> keys) {
@@ -320,6 +367,12 @@ class _Overview extends StatelessWidget {
                     'Activar plan a un usuario',
                     'Pago por fuera de Play',
                     () => onGo(_Section.users),
+                  ),
+                  _QuickAction(
+                    Icons.picture_as_pdf_outlined,
+                    'Reporte de juegos (PDF)',
+                    'Todos los activos o uno en concreto',
+                    onPdfReport,
                   ),
                   _QuickAction(
                     Icons.file_download_outlined,

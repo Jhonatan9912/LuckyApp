@@ -25,10 +25,14 @@ class ScheduledGamesCard extends StatelessWidget {
   final List<Map<String, dynamic>> history;
   final int digits;
 
+  /// Juego cuyos números ya se ven en las balotas.
+  final int? shownGameId;
+
   const ScheduledGamesCard({
     super.key,
     required this.history,
     required this.digits,
+    this.shownGameId,
   });
 
   List<_PendingGame> get _pending => [
@@ -130,11 +134,13 @@ class ScheduledGamesCard extends StatelessWidget {
               'Cuando el administrador programe el sorteo, aquí verás la lotería, la fecha y la hora.',
               style: WebPalette.body(13.5),
             ),
-          const SizedBox(height: 12),
-          _fact(
-            'Tus números',
-            g.numbers.map((n) => formatGameNumber(n, digits)).join('  ·  '),
-          ),
+          if (g.id != shownGameId) ...[
+            const SizedBox(height: 12),
+            _fact(
+              'Tus números',
+              g.numbers.map((n) => formatGameNumber(n, digits)).join('  ·  '),
+            ),
+          ],
         ],
       ),
     );

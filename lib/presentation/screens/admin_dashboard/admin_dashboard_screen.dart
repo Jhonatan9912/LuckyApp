@@ -18,6 +18,7 @@ import 'widgets/users_bottom_sheet.dart';
 import 'widgets/games_bottom_sheet.dart';
 import 'widgets/players_bottom_sheet.dart';
 import 'widgets/referrals_bottom_sheet.dart';
+import 'widgets/games_report.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
@@ -234,6 +235,79 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
 
+  bool _buildingPdf = false;
+
+  /// Descarga el reporte PDF y ofrece abrirlo o compartirlo.
+  Future<void> _downloadPdfReport() async {
+    if (_buildingPdf) return;
+    _buildingPdf = true;
+    final messenger = ScaffoldMessenger.of(context);
+    void notify(String text) =>
+        messenger.showAppSnackBar(SnackBar(content: Text(text)));
+    try {
+      final games = await fetchActiveGames();
+      if (!mounted) return;
+      if (games.isEmpty) {
+        notify('No hay juegos activos con números reservados.');
+        return;
+      }
+      final choice = await pickReportGame(context, games);
+      if (choice == null) return;
+      notify('Generando el reporte…');
+      final report = await fetchGamesReport(choice == 0 ? null : choice);
+
+      if (kIsWeb) {
+        downloadBytesInBrowser(
+          report.bytes,
+          fileName: report.name,
+          mimeType: 'application/pdf',
+        );
+        return;
+      }
+
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/${report.name}');
+      await file.writeAsBytes(report.bytes, flush: true);
+      if (!mounted) return;
+
+      final action = await showDialog<_ReportAction>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reporte listo'),
+          content: Text('${report.name}\n\n¿Qué deseas hacer?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(_ReportAction.close),
+              child: const Text('Cerrar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(_ReportAction.share),
+              child: const Text('Compartir / Guardar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(_ReportAction.open),
+              child: const Text('Abrir'),
+            ),
+          ],
+        ),
+      );
+
+      if (action == _ReportAction.open) {
+        final result = await OpenFilex.open(file.path);
+        if (result.type != ResultType.done) {
+          notify('No se pudo abrir. Usa "Compartir / Guardar".');
+        }
+      } else if (action == _ReportAction.share) {
+        await Share.shareXFiles([XFile(file.path)], text: 'Reporte de juegos');
+      }
+    } catch (e) {
+      debugPrint('Error en el reporte PDF: $e');
+      notify('No se pudo descargar el reporte PDF.');
+    } finally {
+      _buildingPdf = false;
+    }
+  }
+
   void _openUsersSheet() async {
     await showModalBottomSheet(
       context: context,
@@ -425,6 +499,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           onPressed: _openFaq,
         ),
         actions: [
+          IconButton(
+            tooltip: 'Reporte de juegos (PDF)',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _downloadPdfReport,
+          ),
 IconButton(
   tooltip: 'Exportar informe (Excel)',
   icon: const Icon(Icons.grid_on_outlined),
