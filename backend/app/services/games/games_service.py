@@ -301,26 +301,51 @@ def get_current_open_game_id(digits: int | None = None) -> int | None:
 
     return int(row[0]) if row else None
 
-def get_current_selection(user_id: int, digits: int = 3) -> dict:
-    """
-    Devuelve la selección del usuario en el juego ABIERTO actual
-    para el tipo de juego indicado (digits = 3 o 4).
-    Si no hay 5 números, retorna NOT_FOUND.
-    """
-    gid = get_current_open_game_id(digits=digits)
-    if gid is None:
-        return {"ok": False, "code": "NOT_FOUND", "message": "No hay juego abierto."}
-
+def _get_user_numbers(user_id: int, game_id: int) -> list[int]:
     rows = db.session.execute(text("""
         SELECT number
         FROM game_numbers
         WHERE game_id = :gid AND taken_by = :uid
         ORDER BY position ASC
-    """), {"gid": gid, "uid": user_id}).fetchall()
+    """), {"gid": game_id, "uid": user_id}).fetchall()
+    return [int(r[0]) for r in rows]
 
-    nums = [int(r[0]) for r in rows]
+
+def _find_user_active_game(user_id: int, digits: int) -> tuple[int, int] | None:
+    """
+    Juego ACTIVO del usuario para ese tipo de juego: tiene números en él y
+    todavía no hay ganador. Un juego lleno (state_id = 2) esperando el sorteo
+    sigue activo. Devuelve (game_id, state_id) o None.
+    """
+    row = db.session.execute(text("""
+        SELECT g.id, g.state_id
+        FROM games g
+        WHERE g.winning_number IS NULL
+          AND COALESCE(g.digits, 3) = :digits
+          AND EXISTS (
+              SELECT 1 FROM game_numbers gn
+              WHERE gn.game_id = g.id AND gn.taken_by = :uid
+          )
+        ORDER BY g.id ASC
+        LIMIT 1
+    """), {"uid": user_id, "digits": digits}).first()
+    return (int(row[0]), int(row[1])) if row else None
+
+
+def get_current_selection(user_id: int, digits: int = 3) -> dict:
+    """
+    Devuelve la selección del usuario en su juego ACTIVO (sin ganador)
+    para el tipo de juego indicado, aunque el juego ya esté lleno.
+    Si no hay 5 números, retorna NOT_FOUND.
+    """
+    active = _find_user_active_game(user_id, digits)
+    if active is None:
+        return {"ok": False, "code": "NOT_FOUND", "message": "Sin juego activo."}
+
+    gid = active[0]
+    nums = _get_user_numbers(user_id, gid)
     if len(nums) < 5:
-        return {"ok": False, "code": "NOT_FOUND", "message": "Sin selección en juego abierto."}
+        return {"ok": False, "code": "NOT_FOUND", "message": "Sin selección en juego activo."}
 
     return {"ok": True, "data": {"game_id": gid, "numbers": nums, "user_id_used": user_id}}
 
@@ -370,6 +395,15 @@ def generate_five_available(
     - Sin PRO o plan insuficiente: devuelve preview local (game_id=None).
     """
     max_number = _max_number_for_digits(digits)
+
+    # Si su juego activo ya está lleno (esperando sorteo), no se le ofrecen
+    # números nuevos: se devuelven los que ya tiene.
+    if user_id:
+        active = _find_user_active_game(int(user_id), digits)
+        if active and active[1] != 1:
+            own = _get_user_numbers(int(user_id), active[0])
+            if len(own) == 5:
+                return active[0], own
 
     is_premium = user_id and _is_user_pro(int(user_id))
 
@@ -504,6 +538,31 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
 
     winning_number, state_id, used = row[1], row[2], int(row[3])
     # lottery_id, lottery_name, scheduled_date, scheduled_time = row[4], row[5], row[6], row[7]
+
+    # Serializa los commits del mismo usuario y tipo de juego (doble toque / 2 dispositivos)
+    db.session.execute(
+        # 7310 + digits: espacio propio, distinto del candado de _lock_numbers (7301)
+        text("SELECT pg_advisory_xact_lock(:ns, :uid)"),
+        {"ns": 7310 + digits, "uid": user_id},
+    )
+
+    # ⛔ Un solo juego activo por tipo: si tiene números en otro juego sin ganador,
+    # o en este mismo ya lleno, no puede volver a reservar.
+    active = _find_user_active_game(user_id, digits)
+    if active and (active[0] != game_id or active[1] != 1):
+        current_numbers = _get_user_numbers(user_id, active[0])
+        db.session.rollback()
+        msg = (
+            f"Ya tienes un juego activo de {digits} cifras (juego #{active[0]}). "
+            "Podrás volver a jugar cuando se anuncie el ganador."
+        )
+        return {
+            "ok": False,
+            "code": "LIMIT_REACHED",
+            "error": msg,
+            "message": msg,
+            "data": {"game_id": active[0], "numbers": current_numbers, "user_id_used": user_id}
+        }
 
     # 1) Cerrado por el admin o ya con ganador
     if winning_number is not None or (state_id == 2):
@@ -643,6 +702,27 @@ def release_selection(user_id: int, game_id: int) -> dict:
       - {"ok": False, "error": "..."} si algo falló
     """
     try:
+        game = db.session.execute(text("""
+            SELECT state_id, winning_number
+            FROM games
+            WHERE id = :gid
+            FOR UPDATE
+        """), {"gid": game_id}).first()
+
+        # Juego ya con ganador: es historial, no se borra nada
+        if game is None or game[1] is not None:
+            db.session.rollback()
+            return {"ok": True, "released": 0}
+
+        # Juego lleno esperando sorteo: la selección queda bloqueada
+        if game[0] != 1 and _count_user_numbers_in_game(user_id, game_id) > 0:
+            db.session.rollback()
+            return {
+                "ok": False,
+                "code": "GAME_LOCKED",
+                "error": "Tu juego ya se completó y está esperando el sorteo. No puedes cambiar tus números.",
+            }
+
         res = db.session.execute(text("""
             DELETE FROM game_numbers
             WHERE game_id = :gid
