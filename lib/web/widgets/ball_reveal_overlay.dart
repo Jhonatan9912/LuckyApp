@@ -103,9 +103,12 @@ class _BallRevealOverlayState extends State<BallRevealOverlay>
                 duration: const Duration(milliseconds: 650),
                 reverseDuration: const Duration(milliseconds: 280),
                 transitionBuilder: (child, anim) {
-                  final entering =
-                      anim.status == AnimationStatus.forward ||
-                      anim.status == AnimationStatus.completed;
+                  // Entra la balota actual; cualquier otra está saliendo. No se
+                  // usa anim.status: al crearse la transición aún no ha iniciado.
+                  final currentKey = widget.number == null
+                      ? const ValueKey('empty')
+                      : ValueKey('ball-${widget.index}-${widget.number}');
+                  final entering = child.key == currentKey;
                   if (!entering) {
                     // Sale volando hacia arriba y se encoge
                     return FadeTransition(

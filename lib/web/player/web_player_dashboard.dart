@@ -2,6 +2,7 @@
 //
 // Panel web del jugador. Usa el mismo DashboardController y providers de la
 // app (misma lógica y backend); solo cambia la interfaz.
+import 'winner_celebration.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -46,7 +47,6 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
   _Section _section = _Section.play;
   bool _hydrating = true;
   bool _dialogBusy = false;
-  bool _scheduleShownOnce = false;
   Timer? _notifTimer;
   VoidCallback? _subsListener;
   SubscriptionProvider? _subs;
@@ -111,11 +111,15 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
     await _safeShow(_checkWinnerNotifications);
 
     if (!mounted) return;
-    _notifTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+    _notifTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
       if (!mounted || _dialogBusy) return;
       await _ctrl.loadNotifications();
       await _safeShow(_checkWinnerNotifications);
-      if (!_scheduleShownOnce) await _safeShow(_checkScheduleNotice);
+      // Cada 15 s: actualiza la tarjeta del sorteo y avisa nuevas programaciones
+      if (timer.tick % 3 == 0 && mounted) {
+        await _ctrl.loadHistory();
+        await _safeShow(_checkScheduleNotice);
+      }
     });
   }
 
@@ -274,13 +278,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
       );
 
       if ((n['kind'] ?? '').toString() == 'you_won') {
-        await WebAlerts.dialog(
-          title: '¡Ganaste el juego #$gameId!',
-          message: 'Tu número ganador es $numStr. ¡Felicidades!',
-          tone: AlertTone.success,
-          okText: '¡Genial!',
-          icon: Icons.emoji_events_rounded,
-        );
+        await showWinnerCelebration(context, gameId: gameId, number: numStr);
       } else {
         WebAlerts.toast(
           'El número ganador es $numStr',
@@ -311,7 +309,6 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
     final prefs = await SharedPreferences.getInstance();
     final nid = int.tryParse((item['id'] ?? '').toString());
     if (prefs.getString('last_schedule_key') == key) {
-      _scheduleShownOnce = true;
       if (nid != null) await _ctrl.markReadIds([nid]);
       return;
     }
@@ -321,7 +318,6 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
       title: (item['title'] ?? '¡Juego programado!').toString(),
       tone: AlertTone.info,
     );
-    _scheduleShownOnce = true;
     await prefs.setString('last_schedule_key', key);
     if (nid != null) await _ctrl.markReadIds([nid]);
   }

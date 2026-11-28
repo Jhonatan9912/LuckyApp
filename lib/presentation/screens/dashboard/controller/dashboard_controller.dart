@@ -980,11 +980,12 @@ final List<int>? prevRaw = (_mode == GameMode.digits2)
   for (final number in _numbers) {
     _setCurrentBigBall(number);
     await SoundHelper.playPopSound();
-    await Future.delayed(const Duration(milliseconds: 600));
+    // En web la balota tarda 650 ms en entrar: necesita más tiempo para verse
+    await Future.delayed(const Duration(milliseconds: kIsWeb ? 1300 : 600));
     _setCurrentBigBall(null);
     _displayedBalls.add(number);
     notifyListeners();
-    await Future.delayed(const Duration(milliseconds: 150));
+    await Future.delayed(const Duration(milliseconds: kIsWeb ? 300 : 150));
   }
 
   _setShowActionIcons(true);

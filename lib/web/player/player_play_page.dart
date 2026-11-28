@@ -21,6 +21,7 @@ import '../theme/web_palette.dart';
 import '../widgets/gold_button.dart';
 import '../widgets/lottery_ball.dart';
 import '../widgets/web_ui.dart';
+import 'scheduled_games_card.dart';
 
 class PlayerPlayPage extends StatelessWidget {
   final DashboardController ctrl;
@@ -62,6 +63,8 @@ class PlayerPlayPage extends StatelessWidget {
           onChanged: onDigitsChanged,
         ),
         const SizedBox(height: 18),
+        if (!hydrating)
+          ScheduledGamesCard(history: ctrl.history, digits: digits),
         _DrawStage(
           ctrl: ctrl,
           hydrating: hydrating,

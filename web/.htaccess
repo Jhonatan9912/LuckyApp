@@ -35,7 +35,9 @@
     <FilesMatch "\.(wasm|png|jpg|jpeg|webp|gif|svg|ico|otf|ttf|woff2?|mp3|wav|bin)$">
         Header set Cache-Control "public, max-age=2592000"
     </FilesMatch>
-    <FilesMatch "^(index\.html|flutter_bootstrap\.js|main\.dart\.js|flutter_service_worker\.js|version\.json|manifest\.json)$">
+    # Las partes diferidas (main.dart.js_N.part.js) deben ir siempre a la par de
+    # main.dart.js: una copia vieja deja "No se pudo cargar" o pantallas antiguas.
+    <FilesMatch "^(index\.html|flutter_bootstrap\.js|flutter\.js|main\.dart\.js(_[0-9]+\.part\.js)?|flutter_service_worker\.js|version\.json|manifest\.json)$">
         Header set Cache-Control "no-cache"
     </FilesMatch>
 </IfModule>
