@@ -119,6 +119,8 @@ def create_app():
 
     from app.security.guards import ensure_security_tables, token_issued_before_epoch
     ensure_security_tables(app)
+    from app.services.games.games_service import ensure_game_tables
+    ensure_game_tables(app)
     from app.services.account.account_service import ensure_account_schema
     ensure_account_schema(app)
 

@@ -81,6 +81,13 @@ def generate():
             }
         }), 200
 
+    except games_service.NoNumbersAvailable:
+        db.session.rollback()
+        return jsonify({
+            "ok": False,
+            "code": "NO_NUMBERS",
+            "message": "En este momento no hay números disponibles. Inténtalo en unos minutos."
+        }), 409
     except PermissionError as e:
         db.session.rollback()
         return jsonify({"ok": False, "code": "NOT_PREMIUM", "message": str(e)}), 403
@@ -120,6 +127,9 @@ def commit():
         digits = 3
 
 
+    # Clientes nuevos: leen el game_id de la respuesta y pueden pasar al juego abierto
+    allow_game_switch = data.get("allow_game_switch") is True
+
     # 👇 SI NO VIENE game_id → crear/usar juego automáticamente
     if game_id in (None, 0, "0"):
         res = games_service.commit_selection_auto(
@@ -131,6 +141,9 @@ def commit():
         if not isinstance(game_id, int):
             return jsonify({"error": "game_id inválido"}), 400
         res = commit_selection(uid, game_id, numbers_int)
+        # Si el juego se llenó o cerró en el camino, los mismos números van al abierto
+        if allow_game_switch and res.get("code") == "GAME_SWITCHED":
+            res = games_service.commit_selection_auto(uid, numbers_int, digits=digits)
 
     if res.get("ok"):
         flat = {k: v for k, v in res.items() if k != "ok"}

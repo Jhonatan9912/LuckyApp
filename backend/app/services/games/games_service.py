@@ -13,6 +13,9 @@ _rng = random.SystemRandom()
 from app.services.notify.push_sender import send_bulk_push
 from app.subscriptions.service import get_status as get_sub_status  # 👈 NUEVO
 
+class NoNumbersAvailable(Exception):
+    """No quedan 5 números sin reservar ni apartar."""
+
 def _is_user_pro(user_id: int) -> bool:
     """
     True si el usuario tiene acceso PRO vigente:
@@ -83,6 +86,88 @@ def _generate_preview_numbers(k: int = 5, digits: int = 3) -> list[int]:
         k = len(population)
 
     return _rng.sample(population, k)
+
+# ===== Números apartados mientras el jugador decide si reserva =====
+HOLD_MINUTES = 10
+
+_HOLDS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS number_holds (
+    digits     SMALLINT NOT NULL,
+    number     INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (digits, number)
+)
+"""
+
+def ensure_game_tables(app) -> None:
+    with app.app_context():
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(_HOLDS_TABLE_SQL))
+        except Exception:
+            app.logger.exception("ensure_game_tables failed")
+
+def _lock_numbers(digits: int) -> None:
+    """Turno único por tipo de juego; se libera al terminar la transacción."""
+    db.session.execute(
+        text("SELECT pg_advisory_xact_lock(7301, :digits)"), {"digits": digits}
+    )
+
+def _held_by_others(user_id: int, digits: int, numbers: List[int]) -> bool:
+    return db.session.execute(text("""
+        SELECT 1 FROM number_holds
+        WHERE digits = :digits
+          AND number = ANY(:numbers)
+          AND user_id <> :uid
+          AND expires_at > NOW()
+        LIMIT 1
+    """), {"digits": digits, "numbers": list(numbers), "uid": user_id}).first() is not None
+
+def _release_holds(user_id: int, digits: int) -> None:
+    db.session.execute(text("""
+        DELETE FROM number_holds WHERE digits = :digits AND user_id = :uid
+    """), {"digits": digits, "uid": user_id})
+
+def _hold_free_numbers(user_id: int, game_id: int | None, digits: int) -> List[int]:
+    """
+    Elige 5 números que no estén reservados ni apartados por otro y los aparta
+    para este jugador. El commit de la transacción lo hace quien llama.
+    Devuelve [] si no quedan 5 disponibles.
+    """
+    _lock_numbers(digits)
+    _release_holds(user_id, digits)  # sus apartados anteriores quedan libres
+    db.session.execute(text("""
+        DELETE FROM number_holds WHERE digits = :digits AND expires_at <= NOW()
+    """), {"digits": digits})
+
+    rows = db.session.execute(text("""
+        SELECT n
+        FROM generate_series(0, :max_number) n
+        WHERE NOT EXISTS (
+            SELECT 1 FROM game_numbers t WHERE t.game_id = :gid AND t.number = n
+        )
+          AND NOT EXISTS (
+            SELECT 1 FROM number_holds h WHERE h.digits = :digits AND h.number = n
+        )
+        ORDER BY random()
+        LIMIT 5
+    """), {
+        "gid": game_id,
+        "digits": digits,
+        "max_number": _max_number_for_digits(digits),
+    }).fetchall()
+    numbers = [int(r[0]) for r in rows]
+
+    if len(numbers) < 5:
+        return []
+
+    for n in numbers:
+        db.session.execute(text("""
+            INSERT INTO number_holds (digits, number, user_id, expires_at)
+            VALUES (:digits, :n, :uid, NOW() + make_interval(mins => :mins))
+        """), {"digits": digits, "n": n, "uid": user_id, "mins": HOLD_MINUTES})
+    return numbers
 
 def find_active_unscheduled_game_id(digits: int = 3) -> int | None:
     """
@@ -241,32 +326,17 @@ def generate_five_available(
     # 👉 Buscar juego abierto SIN crear uno nuevo
     gid = find_active_unscheduled_game_id(digits=digits)
 
-    if gid is None:
-        # No hay juego abierto → puro preview
-        return None, _generate_preview_numbers(k=5, digits=digits)
+    # Si el juego abierto ya está lleno, el siguiente empieza vacío
+    if gid is not None:
+        used = db.session.execute(text("""
+            SELECT COUNT(*) FROM game_numbers WHERE game_id = :gid
+        """), {"gid": gid}).scalar() or 0
+        if used >= _capacity_for_digits(digits):
+            gid = None
 
-    # Sí hay juego abierto → devolver 5 números disponibles reales
-    rows = db.session.execute(text("""
-        WITH taken AS (
-            SELECT number FROM game_numbers WHERE game_id = :gid
-        )
-        SELECT n AS number
-        FROM generate_series(0, :max_number) n
-        WHERE NOT EXISTS (SELECT 1 FROM taken t WHERE t.number = n)
-        ORDER BY random()
-        LIMIT 5;
-    """), {"gid": gid, "max_number": max_number}).fetchall()
-
-    numbers = [int(r[0]) for r in rows]
-
-    # Si faltaron números (por cualquier razón), completar con preview
-    if len(numbers) < 5:
-        faltan = 5 - len(numbers)
-        extra = [
-            n for n in _generate_preview_numbers(5 + faltan, digits=digits)
-            if n not in numbers
-        ][:faltan]
-        numbers += extra
+    numbers = _hold_free_numbers(int(user_id), gid, digits)
+    if not numbers:
+        raise NoNumbersAvailable()
 
     return gid, numbers
 
@@ -285,12 +355,8 @@ def commit_selection_auto(user_id: int, numbers: List[int], digits: int = 3) -> 
             "error": f"Tu plan actual no permite jugar {digits} cifras."
         }
 
-    # Buscar si ya hay uno abierto
-    gid = find_active_unscheduled_game_id(digits=digits)
-
-    # Crear uno solo si no existe
-    if gid is None:
-        gid = get_or_create_active_unscheduled_game_id(digits=digits, user_id=user_id)
+    # Usa el juego abierto con cupo; crea uno solo si no existe o está lleno
+    gid = get_or_create_active_unscheduled_game_id(digits=digits, user_id=user_id)
 
     return commit_selection(user_id, gid, numbers)
 
@@ -427,14 +493,20 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
         SELECT COUNT(*) FROM ins;
     """)
 
-    res = db.session.execute(sql, {
-        "gid": game_id,
-        "uid": user_id,
-        "n1": numbers[0], "n2": numbers[1], "n3": numbers[2],
-        "n4": numbers[3], "n5": numbers[4],
-    }).scalar()
+    # Nadie puede quedarse con números apartados para otro jugador
+    _lock_numbers(digits)
+    if _held_by_others(user_id, digits, numbers):
+        res = 0
+    else:
+        res = db.session.execute(sql, {
+            "gid": game_id,
+            "uid": user_id,
+            "n1": numbers[0], "n2": numbers[1], "n3": numbers[2],
+            "n4": numbers[3], "n5": numbers[4],
+        }).scalar()
 
     if res == 5:
+        _release_holds(user_id, digits)
         # Recontar usados para saber si se completó el juego
         used_after = db.session.execute(text("""
             SELECT COUNT(*) FROM game_numbers WHERE game_id = :gid
@@ -456,7 +528,9 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
         return {
             "ok": True,
             "game_completed": completed,
-            "user_id_used": user_id
+            "user_id_used": user_id,
+            "game_id": game_id,
+            "numbers": list(numbers),
         }
 
     # Si no insertó los 5, deshacer y avisar conflicto
