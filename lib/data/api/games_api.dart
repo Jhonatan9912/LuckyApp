@@ -217,15 +217,20 @@ Future<Map<String, dynamic>> commitByMode({
     parsed = null;
   }
 
+  // El servidor envuelve el juego y los números en "data"
+  final inner = parsed?['data'];
+  final payloadData = inner is Map<String, dynamic> ? inner : parsed;
+
   if (res.statusCode >= 200 && res.statusCode < 300) {
-    return _ok(res, parsed);
+    return {..._ok(res, parsed), 'data': payloadData};
   }
 
   return _fail(
     status: res.statusCode,
     code: parsed?['code'] ?? 'HTTP_${res.statusCode}',
-    message: parsed?['message'] ?? 'Error al guardar selección',
-    data: parsed,
+    message:
+        parsed?['message'] ?? parsed?['error'] ?? 'Error al guardar selección',
+    data: payloadData,
   );
 }
 
