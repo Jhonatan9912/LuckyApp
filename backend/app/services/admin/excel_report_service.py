@@ -19,7 +19,7 @@ from openpyxl.utils import get_column_letter
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    game_mode, pending_title, thousands, winners_text,
+    game_mode, now_text, pending_title, thousands, winners_text,
 )
 
 _NAVY, _GOLD = "14213D", "D4AF37"
@@ -359,7 +359,7 @@ def build_excel_report(
     has_prize = bool(games) and "prize_text" in games[0]
     if has_prize:
         summary_headers.append("Premio")
-    generated = datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M (Colombia)")
+    generated = f"{now_text()} (Colombia)"
     hint = ("Toca el número de un juego para ver su detalle." if full else
             "Reporte resumido: en las demás hojas puedes filtrar por juego, jugador "
             "o número.")

@@ -71,6 +71,12 @@ def _plan_label(product_id, expires_at) -> str:
     return label
 
 
+def now_text() -> str:
+    """Fecha y hora de la consulta, en Colombia."""
+    now = datetime.now(COLOMBIA)
+    return f"{now:%d/%m/%Y} {_time_12h(now)}"
+
+
 def list_report_games(
     conn, state: str = "active", game_id: Optional[int] = None
 ) -> List[Dict[str, Any]]:
