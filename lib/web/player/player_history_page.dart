@@ -1,4 +1,5 @@
 // lib/web/player/player_history_page.dart
+import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/material.dart';
 
 import 'package:base_app/core/utils/lottery_number_format.dart';
@@ -234,7 +235,7 @@ class _PlayerHistoryPageState extends State<PlayerHistoryPage> {
                     WebColumn(
                       'Fecha',
                       (e) => CellText(
-                        [e.date, e.time].where((s) => s.isNotEmpty).join(' · '),
+                        [e.date, formatTime12(e.time)].where((s) => s.isNotEmpty).join(' · '),
                       ),
                       flex: 2,
                     ),

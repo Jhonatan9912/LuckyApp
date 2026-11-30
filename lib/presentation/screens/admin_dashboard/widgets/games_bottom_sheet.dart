@@ -1,3 +1,4 @@
+import 'package:base_app/core/utils/time12.dart';
 import 'package:base_app/gold/gold_admin_view.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -290,10 +291,10 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                         label: Text(
                           selTime == null
                               ? 'Elegir hora'
-                              : '${selTime!.hour.toString().padLeft(2, '0')}:${selTime!.minute.toString().padLeft(2, '0')}',
+                              : formatTimeOfDay12(selTime!),
                         ),
                         onPressed: () async {
-                          final t = await showTimePicker(
+                          final t = await showTimePicker12(
                             context: ctx,
                             initialTime: selTime ?? TimeOfDay.now(),
                           );
@@ -703,7 +704,7 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                                                   text: (g.playedTime
                                                           .isEmpty
                                                       ? '—'
-                                                      : g.playedTime),
+                                                      : formatTime12(g.playedTime)),
                                                 ),
                                               ],
                                             ),

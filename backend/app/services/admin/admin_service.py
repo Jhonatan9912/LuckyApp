@@ -6,10 +6,14 @@ from app.db.database import db
 def get_lottery_dashboard_summary():
     total_users = db.session.execute(text("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL")).scalar() or 0
 
-    # Juegos activos (state_id=1)
+    # Juegos activos: sin ganador (el abierto de cada modalidad y los llenos
+    # que esperan sorteo)
     try:
         active_games = db.session.execute(text("""
-            SELECT COUNT(*) FROM games WHERE state_id = 1
+            SELECT COUNT(*) FROM games g
+            WHERE g.winning_number IS NULL
+              AND (g.state_id = 1 OR EXISTS (
+                  SELECT 1 FROM game_numbers gn WHERE gn.game_id = g.id))
         """)).scalar() or 0
     except Exception:
         db.session.rollback()

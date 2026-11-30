@@ -1,4 +1,5 @@
 // lib/presentation/screens/admin_dashboard/widgets/referrals_bottom_sheet.dart
+import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:base_app/core/ui/dialogs.dart' show AppSnackBars;
 import 'package:flutter/material.dart';
@@ -1118,8 +1119,7 @@ class _PayoutDetailsSheetState extends State<_PayoutDetailsSheet> {
     if (dt == null) return '-';
     final d =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    final t =
-        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final t = formatTimeOfDay12(TimeOfDay.fromDateTime(dt));
     return '$d • $t';
   }
 
@@ -1165,8 +1165,7 @@ class _RequestReadOnlyCard extends StatelessWidget {
     if (dt == null) return '-';
     final d =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    final t =
-        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final t = formatTimeOfDay12(TimeOfDay.fromDateTime(dt));
     return '$d • $t';
   }
 

@@ -20,6 +20,7 @@ from flask import current_app
 from sqlalchemy import text
 
 from app.db.database import db
+from app.services.admin.games_service import time_text
 from app.services.games.rounds import numbers_out_of_turn
 
 log = logging.getLogger("gold")
@@ -599,7 +600,7 @@ def schedule_game(game_id: int, data: dict) -> None:
     pushes = _notify(
         _holders(game_id, ("pending", "approved")), f"Gold #{game_id} programado",
         f"Se jugará con la lotería {game['lottery']} el {date:%d/%m/%Y} a las "
-        f"{time:%H:%M}.", "gold_schedule", game_id)
+        f"{time_text(time)}.", "gold_schedule", game_id)
     db.session.commit()
     _send_pushes(pushes)
 

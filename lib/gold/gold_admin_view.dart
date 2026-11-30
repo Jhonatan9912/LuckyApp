@@ -1,5 +1,6 @@
 // Administración de Gold dentro de las pantallas "Jugadores" y "Juegos" del
 // panel web y del tablero admin de la app, junto a las demás modalidades.
+import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/material.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
@@ -703,9 +704,11 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 icon: const Icon(Icons.access_time_rounded),
-                label: Text(_time?.format(context) ?? 'Elegir hora'),
+                label: Text(
+                  _time == null ? 'Elegir hora' : formatTimeOfDay12(_time!),
+                ),
                 onPressed: () async {
-                  final picked = await showTimePicker(
+                  final picked = await showTimePicker12(
                     context: context,
                     initialTime: _time ?? const TimeOfDay(hour: 21, minute: 0),
                   );

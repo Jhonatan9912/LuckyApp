@@ -1,4 +1,5 @@
 // lib/web/admin/admin_games_page.dart
+import 'package:base_app/core/utils/time12.dart';
 import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -199,9 +200,8 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
           String fmtDate(DateTime? d) => d == null
               ? 'Seleccionar fecha'
               : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-          String fmtTime(TimeOfDay? t) => t == null
-              ? 'Seleccionar hora'
-              : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+          String fmtTime(TimeOfDay? t) =>
+              t == null ? 'Seleccionar hora' : formatTimeOfDay12(t);
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -290,7 +290,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                         style: WebPalette.body(14, color: WebPalette.text),
                       ),
                       onPressed: () async {
-                        final p = await showTimePicker(
+                        final p = await showTimePicker12(
                           context: ctx,
                           initialTime: time ?? TimeOfDay.now(),
                         );
@@ -564,7 +564,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                         (g) => CellText(
                           [
                             g.playedDate,
-                            g.playedTime,
+                            formatTime12(g.playedTime),
                           ].where((s) => s.isNotEmpty).join(' · '),
                         ),
                         flex: 2,

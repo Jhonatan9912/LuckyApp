@@ -1,4 +1,5 @@
 // lib/web/admin/admin_players_page.dart
+import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,7 +7,7 @@ import 'package:base_app/core/ui/dialogs.dart';
 import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/widgets/players_bottom_sheet.dart'
-    show PlayerRow;
+    show PlayerRow, PlayerGameFilter;
 
 import '../alerts/web_alerts.dart';
 import '../shell/web_shell_layout.dart';
@@ -27,6 +28,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
   final _search = TextEditingController();
   String _state = 'active';
   int? _digits; // filtro de modalidad
+  int? _game; // un juego en concreto; null = todos
   static const _gold = 0; // Gold tiene su propia lista, con los pagos
   List<PlayerRow> _all = [];
   int _total = 0;
@@ -86,10 +88,19 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
     }
   }
 
+  /// Jugadores de la modalidad elegida: de aquí salen los juegos del filtro.
+  List<PlayerRow> get _inMode =>
+      _digits == null ? _all : _all.where((p) => p.digits == _digits).toList();
+
+  int? get _selectedGame =>
+      _inMode.any((p) => p.gameId == _game) ? _game : null;
+
   List<PlayerRow> get _rows {
+    final game = _selectedGame;
     final q = _search.text.trim().toLowerCase();
     return _all.where((p) {
       if (_digits != null && p.digits != _digits) return false;
+      if (game != null && p.gameId != game) return false;
       if (q.isEmpty) return true;
       return p.name.toLowerCase().contains(q) ||
           p.code.toLowerCase().contains(q) ||
@@ -228,9 +239,12 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
       children: [
         WebPanel(
           title: 'Jugadores',
-          subtitle: active
-              ? '$_total participaciones en juegos activos'
-              : '$_total participaciones históricas',
+          subtitle:
+              _search.text.trim().isEmpty && _digits == null && _game == null
+              ? active
+                    ? '$_total participaciones en juegos activos'
+                    : '$_total participaciones históricas'
+              : 'Mostrando ${rows.length} de $_total participaciones',
           icon: Icons.sports_esports_outlined,
           actions: [
             WebIconButton(
@@ -254,7 +268,10 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                     ],
                     value: _state,
                     onChanged: (v) {
-                      setState(() => _state = v);
+                      setState(() {
+                        _state = v;
+                        _game = null;
+                      });
                       _load();
                     },
                   ),
@@ -268,10 +285,27 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                       (_gold, 'Gold'),
                     ],
                     value: _digits,
-                    onChanged: (v) => setState(() => _digits = v),
+                    onChanged: (v) => setState(() {
+                      _digits = v;
+                      _game = null;
+                    }),
                   ),
                 ],
               ),
+              if (_digits != _gold) ...[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: PlayerGameFilter(
+                      rows: _inMode,
+                      value: _selectedGame,
+                      onChanged: (v) => setState(() => _game = v),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               if (_digits == _gold)
                 const GoldAdminView(
@@ -328,8 +362,10 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                     ),
                     WebColumn(
                       'Juego',
-                      (p) => CellText('#${p.gameId}'),
-                      flex: 1,
+                      (p) => CellText(
+                        '#${p.gameId} · ${PlayerGameFilter.mode(p.digits)}',
+                      ),
+                      flex: 2,
                     ),
                     WebColumn(
                       'Números',
@@ -353,7 +389,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                       (p) => CellText(
                         [
                           p.playedDate,
-                          p.playedTime,
+                          formatTime12(p.playedTime),
                         ].where((s) => s.isNotEmpty).join(' · '),
                       ),
                       flex: 2,

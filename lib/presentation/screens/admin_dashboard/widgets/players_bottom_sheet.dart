@@ -1,3 +1,4 @@
+import 'package:base_app/core/utils/time12.dart';
 import 'package:base_app/gold/gold_admin_view.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -40,6 +41,7 @@ class PlayersBottomSheet extends StatefulWidget {
 }
 
 class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
+  int? _gameFilter; // un juego en concreto; null = todos
   List<PlayerRow> _all = [];
   String _q = '';
   String _state = 'active'; // pestaña actual: active / historical
@@ -275,7 +277,10 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
       side: BorderSide(
         color: selected ? const Color(0xFFD4AF37) : const Color(0xFFEAD88A),
       ),
-      onSelected: (_) => setState(() => _digitsFilter = value),
+      onSelected: (_) => setState(() {
+        _digitsFilter = value;
+        _gameFilter = null;
+      }),
     );
   }
 
@@ -300,6 +305,19 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
       filtered =
           filtered.where((p) => p.digits == _digitsFilter).toList();
     }
+
+    // Filtro por juego: las opciones salen de lo que se está viendo
+    final inMode = filtered.length;
+    final gameRows = _digitsFilter == null
+        ? _all
+        : _all.where((p) => p.digits == _digitsFilter).toList();
+    final selectedGame = gameRows.any((p) => p.gameId == _gameFilter)
+        ? _gameFilter
+        : null;
+    if (selectedGame != null) {
+      filtered = filtered.where((p) => p.gameId == selectedGame).toList();
+    }
+    final narrowed = _q.isNotEmpty || selectedGame != null || inMode != _all.length;
 
     return DefaultTabController(
       // tabs Activos / Histórico
@@ -331,6 +349,8 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                     Text(
                       _digitsFilter == 0
                           ? 'Jugadores Gold'
+                          : narrowed
+                          ? 'Jugadores (${filtered.length})'
                           : 'Jugadores (${widget.countLoader != null ? _dbTotal : filtered.length})',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
@@ -363,6 +383,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                         _state = next;
                         // al cambiar de pestaña, quitamos filtro de dígitos
                         // (Gold no depende de la pestaña)
+                        _gameFilter = null;
                         if (_digitsFilter != 0) _digitsFilter = null;
                       });
                       _refresh(); // recarga con el nuevo estado
@@ -383,12 +404,21 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                   ),
                 )
               else ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: PlayerGameFilter(
+                  rows: gameRows,
+                  value: selectedGame,
+                  onChanged: (v) => setState(() => _gameFilter = v),
+                ),
+              ),
+
               // Buscador
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(
                   decoration: const InputDecoration(
-                    hintText: 'Buscar',
+                    hintText: 'Buscar por nombre, código o número',
                     prefixIcon: Icon(Icons.search),
                     isDense: true,
                     border: OutlineInputBorder(),
@@ -532,7 +562,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                                                           FontWeight.w600,
                                                     ),
                                                   ),
-                                                  TextSpan(text: p.playedTime),
+                                                  TextSpan(text: formatTime12(p.playedTime)),
                                                 ],
                                               ),
                                             ),
@@ -743,6 +773,70 @@ class PlayerRow {
       playedTime: playedTime ?? this.playedTime,
       numbers: numbers ?? this.numbers,
       digits: digits ?? this.digits,
+    );
+  }
+}
+
+/// Lista para ver los jugadores de un solo juego. La usan la app y la web.
+class PlayerGameFilter extends StatelessWidget {
+  final List<PlayerRow> rows;
+  final int? value;
+  final ValueChanged<int?> onChanged;
+  const PlayerGameFilter({
+    super.key,
+    required this.rows,
+    required this.value,
+    required this.onChanged,
+  });
+
+  static String mode(int digits) => digits == 5 ? 'Quinta' : '$digits cifras';
+
+  /// Del juego más nuevo al más antiguo: "#125 · 2 cifras · 5 jugadores".
+  static List<(int, String)> options(List<PlayerRow> rows) {
+    final games = <int, List<PlayerRow>>{};
+    for (final p in rows) {
+      games.putIfAbsent(p.gameId, () => []).add(p);
+    }
+    final ids = games.keys.toList()..sort((a, b) => b.compareTo(a));
+    return [
+      for (final id in ids)
+        (
+          id,
+          [
+            'Juego #$id',
+            mode(games[id]!.first.digits),
+            '${games[id]!.length} '
+                '${games[id]!.length == 1 ? 'jugador' : 'jugadores'}',
+            if (games[id]!.first.lotteryName.isNotEmpty)
+              games[id]!.first.lotteryName,
+          ].join(' · '),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final games = options(rows);
+    Widget item(String text) => Text(text, overflow: TextOverflow.ellipsis);
+    return DropdownButtonFormField<int?>(
+      key: ValueKey('game-filter-$value-${games.length}-${rows.length}'),
+      initialValue: value,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Juego',
+        isDense: true,
+        border: OutlineInputBorder(),
+        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      ),
+      items: [
+        DropdownMenuItem(
+          value: null,
+          child: item('Todos los juegos (${games.length})'),
+        ),
+        for (final (id, label) in games)
+          DropdownMenuItem(value: id, child: item(label)),
+      ],
+      onChanged: onChanged,
     );
   }
 }

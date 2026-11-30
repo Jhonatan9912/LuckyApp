@@ -15,7 +15,7 @@ from reportlab.platypus import (
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    game_mode, pending_title, thousands, winners_text,
+    game_mode, now_text, pending_title, thousands, winners_text,
 )
 
 # La cuadrícula completa solo es legible hasta 3 cifras (1.000 números)
@@ -209,7 +209,7 @@ def _brief_story(details) -> list:
     closed = [d for d in details if d["game"]["closed"]]
     story = [
         _banner("Resumen de juegos", "CM APP · Reporte resumido · "
-                + datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M")
+                + now_text()
                 + " (hora de Colombia)"),
         Spacer(1, 12),
         _cards([(str(len(details)), "Juegos en este reporte"),
@@ -480,7 +480,7 @@ def build_games_report(
     full: el detalle de cada juego, cada uno en página nueva.
     Sin full: solo la tabla de juegos y los ganadores.
     """
-    now = datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M")
+    now = now_text()
     out = BytesIO()
     title = (f"Juego #{games[0]['id']}" if len(games) == 1
              else "Reporte de juegos")

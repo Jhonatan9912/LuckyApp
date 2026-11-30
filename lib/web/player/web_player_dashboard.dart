@@ -2,6 +2,7 @@
 //
 // Panel web del jugador. Usa el mismo DashboardController y providers de la
 // app (misma lógica y backend); solo cambia la interfaz.
+import 'package:base_app/core/utils/time12.dart';
 import 'winner_celebration.dart';
 import 'dart:async';
 
@@ -554,7 +555,7 @@ class _NotificationsList extends StatelessWidget {
     final d = DateTime.tryParse(raw)?.toLocal();
     if (d == null) return raw;
     return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} · '
-        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+        '${formatTimeOfDay12(TimeOfDay.fromDateTime(d))}';
   }
 
   @override

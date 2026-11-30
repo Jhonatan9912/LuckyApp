@@ -1,3 +1,4 @@
+import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/material.dart';
 import 'package:base_app/core/utils/lottery_number_format.dart';
 import 'package:base_app/core/ui/game_number_text.dart';
@@ -114,7 +115,7 @@ class HistoryPanel extends StatelessWidget {
                     outcome: outcome,
                     lottery: lottery,
                     dateText: dateText,
-                    timeText: timeText,
+                    timeText: formatTime12(timeText),
                     digits: digits,
                   );
                 },

@@ -5,6 +5,14 @@ from typing import Any, Dict, List, Optional
 from app.services.notify.push_sender import send_bulk_push
 
 # ---------- helpers ----------
+def time_text(value) -> str:
+    """'19:00' (o un time) → '7:00 p. m.'; así lo lee el jugador."""
+    parts = str(value or "").split(":")
+    if len(parts) < 2 or not parts[0].isdigit():
+        return str(value or "")
+    hour = int(parts[0])
+    return f"{hour % 12 or 12}:{parts[1][:2]} {'a. m.' if hour < 12 else 'p. m.'}"
+
 def _fetch_all_dicts(cur) -> List[dict]:
     cols = [c[0] for c in cur.description]
     return [dict(zip(cols, row)) for row in cur.fetchall()]
@@ -268,7 +276,7 @@ def update_game(conn, game_id: int,
                            'El administrador ha indicado que se jugará con la lotería ',
                            COALESCE(l.name, g.lottery_name),
                            ' el ', to_char(%(d)s::date, 'YYYY-MM-DD'),
-                           ' a las ', to_char(%(t)s::time, 'HH24:MI')
+                           ' a las ', to_char(%(t)s::time, 'FMHH12:MI') || CASE WHEN EXTRACT(HOUR FROM %(t)s::time) < 12 THEN ' a. m.' ELSE ' p. m.' END
                        ) AS body,
                        jsonb_build_object(
                            'type', 'schedule_set',
@@ -317,7 +325,7 @@ def update_game(conn, game_id: int,
 
             # 4) payload del push (title/body/data)
             push_title = f"Juego #{game_id} programado"
-            push_body = f"{lottery_name} · {new_date} {new_time}"
+            push_body = f"{lottery_name} · {new_date} {time_text(new_time)}"
             push_data = {
                 "type": "schedule_set",
                 "screen": "game_detail",     # ajusta si tu app espera otro nombre

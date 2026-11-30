@@ -14,6 +14,7 @@ import threading
 
 # Generador criptográfico: los números no se pueden predecir observando sorteos previos
 _rng = random.SystemRandom()
+from app.services.admin.games_service import time_text
 from app.services.notify.push_sender import send_bulk_push
 from app.subscriptions.service import get_status as get_sub_status  # 👈 NUEVO
 
@@ -280,7 +281,8 @@ def _add_schedule_notification(user_id: int, game_id: int) -> dict | None:
                 SELECT :uid,
                        CONCAT('Juego #', s.id, ' programado'),
                        CONCAT('El administrador ha indicado que se jugará con la lotería ',
-                              s.lottery, ' el ', s.d, ' a las ', s.t),
+                              s.lottery, ' el ', s.d, ' a las ',
+                              to_char(s.t::time, 'FMHH12:MI') || CASE WHEN EXTRACT(HOUR FROM s.t::time) < 12 THEN ' a. m.' ELSE ' p. m.' END),
                        jsonb_build_object('type', 'schedule_set', 'game_id', s.id,
                                           'lottery', s.lottery, 'date', s.d, 'time', s.t)
                 FROM sched s
@@ -325,7 +327,8 @@ def _send_push_in_background(tokens: list[str], notice: dict) -> None:
                 send_bulk_push(
                     tokens,
                     f"Juego #{notice['game_id']} programado",
-                    f"{notice['lottery']} · {notice['date']} {notice['time']}",
+                    f"{notice['lottery']} · {notice['date']} "
+                    f"{time_text(notice['time'])}",
                     # FCM solo admite textos en data
                     data={"type": "schedule_set", "screen": "game_detail",
                           **{k: str(v) for k, v in notice.items()}},

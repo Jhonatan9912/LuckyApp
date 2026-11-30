@@ -26,15 +26,16 @@ def list_players(q: str, page: int, per_page: int, state: State = "active") -> D
     - state="all":       todos
     """
     page = max(page, 1)
-    per_page = min(max(per_page, 1), 200)
+    # La pantalla filtra y busca sobre la lista completa
+    per_page = min(max(per_page, 1), 5000)
     offset = (page - 1) * per_page
 
-    # 👇 Usar state_id: 1 = activo, 2 = cerrado
+    # Un juego sigue activo mientras no tenga ganador, aunque esté lleno
     state_where = ""
     if state == "active":
-        state_where = "AND COALESCE(g.state_id, 1) = 1"
+        state_where = "AND g.winning_number IS NULL"
     elif state == "historical":
-        state_where = "AND COALESCE(g.state_id, 1) = 2"
+        state_where = "AND g.winning_number IS NOT NULL"
     # state == "all" => sin filtro extra
 
 

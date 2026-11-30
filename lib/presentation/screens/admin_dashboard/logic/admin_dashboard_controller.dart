@@ -595,7 +595,7 @@ return GameRow(
       if (q.isNotEmpty) 'q': q,
       'state': state,       // 👈 nuevo
       'page': '$page',
-      'per_page': '500',
+      'per_page': '5000',
     },
   );
 
@@ -607,7 +607,7 @@ return GameRow(
           'Content-Type': 'application/json',
         },
       )
-      .timeout(const Duration(seconds: 15));
+      .timeout(const Duration(seconds: 30));
 
   if (kDebugMode) {
     print('[admin/players state=$state] ${res.statusCode} ${res.body}');
