@@ -3,7 +3,6 @@
 // Panel web de administración. Usa los mismos controladores de la app
 // (AdminDashboardController y ReferralsController); solo cambia la interfaz.
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
@@ -81,70 +80,27 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
     } catch (_) {}
   }
 
-  Future<void> _export() async {
-    final ok = await AppDialogs.confirmPlain(
-      context: context,
-      title: 'Descargar informe',
-      message:
-          '¿Descargar el informe de juegos activos y números reservados (CSV, compatible con Excel)?',
-      okText: 'Descargar',
-      icon: Icons.download_rounded,
-    );
-    if (!ok) return;
-    setState(() => _exporting = true);
-    try {
-      final token = await SessionManager().getToken();
-      final resp = await http.get(
-        Uri.parse(
-          '${ApiService.defaultBaseUrl}/api/admin/dashboard/export-active-games',
-        ),
-        headers: {'Authorization': 'Bearer $token', 'Accept': 'text/csv'},
-      );
-      if (resp.statusCode != 200) {
-        throw Exception('El servidor respondió ${resp.statusCode}');
-      }
-      downloadBytesInBrowser(
-        resp.bodyBytes,
-        fileName: 'juegos_activos.csv',
-        mimeType: 'text/csv',
-      );
-      WebAlerts.toast(
-        'Se descargó juegos_activos.csv',
-        title: 'Informe listo',
-        tone: AlertTone.success,
-      );
-    } catch (e) {
-      await WebAlerts.dialog(
-        title: 'No se pudo descargar',
-        message: '$e',
-        tone: AlertTone.error,
-      );
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  Future<void> _pdfReport() async {
+  Future<void> _report(ReportFormat format) async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final games = await fetchActiveGames();
+      final games = await fetchReportGames();
       if (!mounted) return;
       if (games.isEmpty) {
         WebAlerts.toast(
-          'No hay juegos activos con números reservados.',
-          title: 'Reporte PDF',
+          'Todavía no hay juegos con números reservados.',
+          title: format.title,
           tone: AlertTone.info,
         );
         return;
       }
-      final choice = await pickReportGame(context, games);
+      final choice = await pickReport(context, format, games);
       if (choice == null) return;
-      final file = await fetchGamesReport(choice == 0 ? null : choice);
+      final file = await fetchReport(format, choice);
       downloadBytesInBrowser(
         file.bytes,
         fileName: file.name,
-        mimeType: 'application/pdf',
+        mimeType: file.mimeType,
       );
       WebAlerts.toast(
         'Se descargó ${file.name}',
@@ -207,8 +163,8 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             ctrl: _ctrl,
             refCtrl: _refCtrl,
             onGo: _go,
-            onExport: _export,
-            onPdfReport: _pdfReport,
+            onExport: () => _report(ReportFormat.excel),
+            onPdfReport: () => _report(ReportFormat.pdf),
           ),
           _Section.users => AdminUsersPage(ctrl: _ctrl),
           _Section.games => AdminGamesPage(ctrl: _ctrl),
@@ -239,14 +195,16 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             WebIconButton(
               icon: Icons.picture_as_pdf_outlined,
               tooltip: 'Reporte de juegos (PDF)',
-              onPressed: _exporting ? null : _pdfReport,
+              onPressed: _exporting ? null : () => _report(ReportFormat.pdf),
             ),
             WebIconButton(
               icon: _exporting
                   ? Icons.hourglass_top_rounded
                   : Icons.file_download_outlined,
-              tooltip: 'Exportar informe (Excel)',
-              onPressed: _exporting ? null : _export,
+              tooltip: 'Reporte de juegos (Excel)',
+              onPressed: _exporting
+                  ? null
+                  : () => _report(ReportFormat.excel),
             ),
           ],
           body: body,
@@ -371,13 +329,13 @@ class _Overview extends StatelessWidget {
                   _QuickAction(
                     Icons.picture_as_pdf_outlined,
                     'Reporte de juegos (PDF)',
-                    'Todos los activos o uno en concreto',
+                    'Activos o cerrados, uno o todos',
                     onPdfReport,
                   ),
                   _QuickAction(
                     Icons.file_download_outlined,
-                    'Exportar informe',
-                    'Juegos activos y números (CSV)',
+                    'Reporte de juegos (Excel)',
+                    'Activos o cerrados, uno o todos',
                     onExport,
                   ),
                 ],

@@ -1,207 +1,485 @@
 # app/services/admin/report_service.py
-"""Reporte PDF de los juegos activos (sin ganador y con números reservados)."""
-from datetime import datetime, timedelta, timezone
+"""Reporte PDF de juegos (activos o cerrados) con números reservados."""
+from datetime import datetime
 from io import BytesIO
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import (
-    PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    CondPageBreak, KeepTogether, LongTable, PageBreak, Paragraph,
+    SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
-_COLOMBIA = timezone(timedelta(hours=-5))
+from app.services.admin.report_data import (
+    COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
+    mode_label, pending_title, thousands, winners_text,
+)
 
 # La cuadrícula completa solo es legible hasta 3 cifras (1.000 números)
 _MAX_GRID_DIGITS = 3
+_MARGIN = 40
+_WIDTH = letter[0] - 2 * _MARGIN
+
+_NAVY = colors.HexColor("#14213D")
+_GOLD = colors.HexColor("#D4AF37")
+_INK = colors.HexColor("#1F2937")
+_MUTED = colors.HexColor("#6B7280")
+_LINE = colors.HexColor("#DDE1E7")
+_ZEBRA = colors.HexColor("#F6F7F9")
+_GREEN = colors.HexColor("#D3F0D6")
+_ORANGE = colors.HexColor("#FDEBD0")  # números repetidos
 
 
-def list_active_games(conn, game_id: Optional[int] = None) -> List[Dict[str, Any]]:
+def _style(name: str, size: float = 9, color=_INK, bold: bool = False, **kw):
+    return ParagraphStyle(
+        name, fontName="Helvetica-Bold" if bold else "Helvetica",
+        fontSize=size, leading=size * 1.3, textColor=color, **kw)
+
+
+_TEXT = _style("text")
+_SMALL = _style("small", 8, _MUTED)
+_STRONG = _style("strong", bold=True)
+_HEAD = _style("head", 8.5, colors.white, True)
+_SECTION = _style("section", 12.5, _NAVY, True)
+_BANNER = _style("banner", 20, colors.white, True)
+_BANNER_SUB = _style("banner_sub", 9.5, _GOLD)
+_CARD_VALUE = _style("card_value", 17, _NAVY, True, alignment=TA_CENTER)
+_CARD_LABEL = _style("card_label", 8, _MUTED, alignment=TA_CENTER)
+_NUMBERS = _style("numbers", 10, bold=True)
+
+
+def _escape(text: str) -> str:
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _p(text, style=_TEXT) -> Paragraph:
+    return Paragraph(_escape(text), style)
+
+
+def _table(header, rows, widths, fills=None) -> LongTable:
+    """
+    Tabla con encabezado que se repite en cada página y filas alternadas.
+    `fills` = {índice de fila (desde 0): color} para resaltar.
+    """
+    data = [[Paragraph(h, _HEAD) for h in header]] + rows
+    marks = [
+        ("BACKGROUND", (0, 0), (-1, 0), _NAVY),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, _ZEBRA]),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.5, _LINE),
+        ("BOX", (0, 0), (-1, -1), 0.5, _LINE),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 1), (-1, -1), 9),
+        ("TEXTCOLOR", (0, 1), (-1, -1), _INK),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    for row, color in (fills or {}).items():
+        marks.append(("BACKGROUND", (0, row + 1), (-1, row + 1), color))
+    table = LongTable(data, colWidths=widths, repeatRows=1)
+    table.setStyle(TableStyle(marks))
+    return table
+
+
+def _section(title: str, note: str = "") -> list:
+    """Título de sección; no se deja solo al final de una página."""
+    bar = Table([[_p(title, _SECTION)]], colWidths=[_WIDTH])
+    bar.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 1.5, _GOLD),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story = [CondPageBreak(110), Spacer(1, 14), bar, Spacer(1, 6)]
+    if note:
+        story += [Paragraph(note, _SMALL), Spacer(1, 6)]
+    return story
+
+
+def _banner(title: str, subtitle: str) -> Table:
+    table = Table([[_p(title, _BANNER)], [_p(subtitle, _BANNER_SUB)]],
+                  colWidths=[_WIDTH])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), _NAVY),
+        ("LINEBELOW", (0, -1), (-1, -1), 3, _GOLD),
+        ("LEFTPADDING", (0, 0), (-1, -1), 16),
+        ("TOPPADDING", (0, 0), (-1, 0), 14),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 12),
+    ]))
+    return table
+
+
+def _cards(items: list) -> Table:
+    """Cifras principales en tarjetas: [(valor, etiqueta)]."""
+    gap = 8
+    card = (_WIDTH - gap * (len(items) - 1)) / len(items)
+    values, labels, widths, marks = [], [], [], []
+    for i, (value, label) in enumerate(items):
+        if i:
+            values.append("")
+            labels.append("")
+            widths.append(gap)
+        column = len(values)
+        values.append(_p(value, _CARD_VALUE))
+        labels.append(_p(label, _CARD_LABEL))
+        widths.append(card)
+        marks += [("BACKGROUND", (column, 0), (column, 1), _ZEBRA),
+                  ("LINEABOVE", (column, 0), (column, 0), 2, _GOLD)]
+    table = Table([values, labels], colWidths=widths)
+    table.setStyle(TableStyle(marks + [
+        ("TOPPADDING", (0, 0), (-1, 0), 9),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 9),
+    ]))
+    return table
+
+
+def _held_numbers(conn, digits: int) -> List[int]:
     with conn.cursor() as cur:
-        cur.execute("""
-            SELECT g.id,
-                   COALESCE(g.digits, 3),
-                   COALESCE(l.name, g.lottery_name, ''),
-                   g.scheduled_date,
-                   g.scheduled_time,
-                   COUNT(gn.id),
-                   COUNT(DISTINCT gn.taken_by)
-            FROM public.games g
-            JOIN public.game_numbers gn ON gn.game_id = g.id
-            LEFT JOIN public.lotteries l ON l.id = g.lottery_id
-            WHERE g.winning_number IS NULL
-              AND (%(gid)s IS NULL OR g.id = %(gid)s)
-            GROUP BY g.id, l.name
-            ORDER BY g.id
-        """, {"gid": game_id})
-        rows = cur.fetchall()
-
-    return [{
-        "id": int(r[0]),
-        "digits": int(r[1]),
-        "lottery": r[2] or "",
-        "date": r[3].strftime("%d/%m/%Y") if r[3] else "",
-        "time": _time_12h(r[4]) if r[4] else "",
-        "reserved": int(r[5]),
-        "players": int(r[6]),
-    } for r in rows]
-
-
-def _time_12h(value) -> str:
-    suffix = "a. m." if value.hour < 12 else "p. m."
-    return f"{value.hour % 12 or 12}:{value.minute:02d} {suffix}"
-
-
-def _fmt(number: int, digits: int) -> str:
-    text = str(number).zfill(digits)
-    return f"{text[:4]}-{text[4]}" if digits == 5 else text
-
-
-def _thousands(value: int) -> str:
-    return f"{value:,}".replace(",", ".")
-
-
-def _game_data(conn, game: Dict[str, Any]) -> Dict[str, Any]:
-    digits = game["digits"]
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT number, taken_by FROM public.game_numbers WHERE game_id = %(gid)s",
-            {"gid": game["id"]},
-        )
-        rows = cur.fetchall()
         cur.execute("""
             SELECT number FROM public.number_holds
             WHERE digits = %(d)s AND expires_at > NOW()
         """, {"d": digits})
-        held = [int(r[0]) for r in cur.fetchall()]
-
-    numbers = [int(r[0]) for r in rows]
-    per_player: Dict[int, int] = {}
-    for _, user_id in rows:
-        per_player[user_id] = per_player.get(user_id, 0) + 1
-
-    taken = set(numbers)
-    capacity = 10 ** digits
-    return {
-        "numbers": sorted(taken),
-        "total": len(numbers),
-        "distinct": len(taken),
-        "repeated": len({n for n in taken if numbers.count(n) > 1})
-        if len(taken) != len(numbers) else 0,
-        "players": len(per_player),
-        "not_five": sum(1 for c in per_player.values() if c != 5),
-        "out_of_range": sum(1 for n in numbers if n < 0 or n >= capacity),
-        "held": len(held),
-        "clashes": len(taken.intersection(held)),
-        "capacity": capacity,
-        "free_count": capacity - sum(1 for n in taken if 0 <= n < capacity),
-    }
+        return [int(r[0]) for r in cur.fetchall()]
 
 
-def _base_style():
-    return [("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-            ("FONTSIZE", (0, 0), (-1, -1), 11),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]
-
-
-def _game_story(game: Dict[str, Any], data: Dict[str, Any], today: str, st) -> list:
-    digits = game["digits"]
-    capacity = data["capacity"]
-    label = "Quinta" if digits == 5 else f"{digits} cifras"
-
+def _schedule(game) -> str:
     if game["date"] and game["time"]:
-        schedule = (f"Programado: {game['lottery'] or 'Lotería sin nombre'}, "
-                    f"{game['date']}, {game['time']}")
-    else:
-        schedule = "Sorteo por programar."
+        return (f"{game['lottery'] or 'Lotería sin nombre'}, "
+                f"{game['date']}, {game['time']}")
+    return "Sin programación" if game["closed"] else "Por programar"
 
-    summary = [["Revisión", "Resultado"],
-               ["Números reservados",
-                f"{_thousands(data['total'])} de {_thousands(capacity)}"],
-               ["Números distintos", _thousands(data["distinct"])],
-               ["Números repetidos", str(data["repeated"])]]
-    if data["not_five"] == 0:
-        summary.append(["Jugadores (todos con exactamente 5 números)",
-                        str(data["players"])])
-    else:
-        summary.append(["Jugadores", str(data["players"])])
-        summary.append(["Jugadores sin 5 números exactos", str(data["not_five"])])
-    summary += [
-        [f"Números fuera del rango {_fmt(0, digits)} a {_fmt(capacity - 1, digits)}",
-         str(data["out_of_range"])],
-        ["Apartados temporalmente al consultar", str(data["held"])],
-        ["Apartados que chocan con reservados", str(data["clashes"])],
-        ["Números libres", _thousands(data["free_count"])],
+
+def _date_cell(value: str) -> Paragraph:
+    """Fecha arriba y hora abajo."""
+    date, _, time = value.partition(" ")
+    return Paragraph(f"{_escape(date)}<br/><font color='#6B7280' size='8'>"
+                     f"{_escape(time)}</font>", _TEXT)
+
+
+def _overview_story(details) -> list:
+    """Primera página cuando hay varios juegos: todos de un vistazo."""
+    rows, fills = [], {}
+    for i, d in enumerate(details):
+        game = d["game"]
+        rows.append([
+            _p(f"#{game['id']}", _STRONG), _p(mode_label(game["digits"])),
+            _p(game["status"]), thousands(len(d["players"])),
+            _p(d["current"]), d["winning"] or "-",
+            _p(winners_text(d) or "Pendiente"),
+        ])
+    closed = sum(1 for d in details if d["game"]["closed"])
+    return [
+        _banner("Resumen general", "CM APP · Reporte de juegos"),
+        Spacer(1, 12),
+        _cards([(str(len(details)), "Juegos en este reporte"),
+                (str(len(details) - closed), "Activos"),
+                (str(closed), "Cerrados"),
+                (thousands(sum(d["game"]["reserved"] for d in details)),
+                 "Números reservados")]),
+        *_section("Todos los juegos",
+                  "El detalle de cada juego está en las páginas siguientes."),
+        _table(["Juego", "Modalidad", "Estado", "Jugad.", "Vuelta", "Ganador",
+                "Quién ganó"],
+               rows, [38, 58, 60, 46, 124, 48, _WIDTH - 374], fills),
+        PageBreak(),
     ]
-    table = Table(summary, colWidths=[300, 150])
-    table.setStyle(TableStyle(_base_style() + [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F3E3A3")),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-    ]))
 
+
+def _brief_story(details) -> list:
+    """Reporte resumido de varios juegos: seguimiento sin el detalle."""
+    rows = []
+    for d in details:
+        game = d["game"]
+        rows.append([
+            Paragraph(f"<b>#{game['id']}</b><br/>"
+                      f"<font size='8'>{mode_label(game['digits'])}</font>", _TEXT),
+            Paragraph(f"{_escape(game['status'])}<br/><font color='#6B7280' size='7.5'>"
+                      f"{_escape(_schedule(game))}</font>", _TEXT),
+            Paragraph(f"{thousands(len(d['players']))} jugad.<br/>"
+                      f"<font color='#6B7280' size='7.5'>"
+                      f"{thousands(game['reserved'])} números</font>", _TEXT),
+            _p(d["current"]),
+            _p(d["winning"] or "-", _STRONG),
+            _p(winners_text(d) or "Pendiente"),
+        ])
+    closed = [d for d in details if d["game"]["closed"]]
     story = [
-        Paragraph(f"Revisión del juego #{game['id']} ({label})", st["Title"]),
-        Paragraph(f"Consulta del {today} en la base de datos. Es una foto de ese "
-                  "momento: los datos cambian con nuevas reservas.", st["Normal"]),
-        Paragraph(_escape(schedule), st["Normal"]),
-        Spacer(1, 12), table, Spacer(1, 16),
+        _banner("Resumen de juegos", "CM APP · Reporte resumido · "
+                + datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M")
+                + " (hora de Colombia)"),
+        Spacer(1, 12),
+        _cards([(str(len(details)), "Juegos en este reporte"),
+                (str(len(details) - len(closed)), "Activos"),
+                (str(len(closed)), "Cerrados"),
+                (thousands(sum(d["game"]["reserved"] for d in details)),
+                 "Números reservados")]),
+        *_section("Juegos",
+                  "Para ver jugadores y números de un juego, descarga ese juego "
+                  "o el reporte completo."),
+        _table(["Juego", "Estado y sorteo", "Participación", "Vuelta", "Ganador",
+                "Quién ganó"],
+               rows, [44, 96, 72, 116, 54, _WIDTH - 382]),
     ]
-
-    taken = set(data["numbers"])
-    if digits > _MAX_GRID_DIGITS:
-        # Miles de números libres no caben: se listan los reservados
-        story += [
-            Paragraph(f"Números reservados ({_thousands(len(taken))})", st["Heading2"]),
-            Paragraph(", ".join(_fmt(n, digits) for n in data["numbers"]), st["Normal"]),
-            Spacer(1, 10),
-            Paragraph("Todos los demás números de esta modalidad están libres.",
-                      st["Normal"]),
-        ]
+    if not closed:
         return story
 
-    free = [n for n in range(capacity) if n not in taken]
-    story += [
-        Paragraph(f"Números libres ({len(free)})", st["Heading2"]),
-        Paragraph(", ".join(_fmt(n, digits) for n in free) or "No quedan números libres.",
-                  st["Normal"]),
-        Spacer(1, 10),
-        Paragraph("En verde: libres. En blanco: reservados.", st["Normal"]),
-        Spacer(1, 6),
-    ]
-    grid = [[_fmt(r * 10 + c, digits) for c in range(10)]
-            for r in range(capacity // 10)]
-    marks = _base_style() + [("ALIGN", (0, 0), (-1, -1), "CENTER")]
-    for n in free:
-        cell = (n % 10, n // 10)
-        marks += [("BACKGROUND", cell, cell, colors.HexColor("#9BE29B")),
-                  ("FONTNAME", cell, cell, "Helvetica-Bold")]
-    grid_table = Table(grid, colWidths=[45] * 10)
-    grid_table.setStyle(TableStyle(marks))
-    story.append(grid_table)
+    winner_rows, fills = [], {}
+    for d in closed:
+        game = d["game"]
+        label = f"#{game['id']} · {mode_label(game['digits'])}"
+        for player in d["winners"] or [None]:
+            if player:
+                fills[len(winner_rows)] = _GREEN
+            winner_rows.append([
+                _p(label, _STRONG), _p(d["winning"], _STRONG),
+                _player_cell(player) if player
+                else _p("Nadie tenía el número ganador"),
+            ])
+    story += [*_section("Ganadores de los juegos cerrados"),
+              _table(["Juego", "Número ganador", "Ganador"], winner_rows,
+                     [110, 90, _WIDTH - 200], fills)]
     return story
 
 
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def _summary_story(conn, detail) -> list:
+    game, stats = detail["game"], detail["stats"]
+    digits, capacity = game["digits"], stats["capacity"]
+    incomplete = sum(1 for p in detail["players"] if len(p["numbers"]) != 5)
+
+    cards = [(thousands(len(detail["players"])), "Jugadores"),
+             (thousands(game["reserved"]), "Números reservados"),
+             (str(stats["rounds_done"]), "Vueltas completas"),
+             (thousands(stats["repeated"]), "Números repetidos")]
+    if game["closed"]:
+        cards.append((detail["winning"], "Número ganador"))
+
+    rows = [["Sorteo", _schedule(game)],
+            ["Vuelta al cerrar" if game["closed"] else "Vuelta actual",
+             detail["current"]],
+            ["Números que tiene el juego", thousands(capacity)],
+            ["Máximo de veces que está un mismo número", str(stats["max_times"])],
+            ["Primera reserva", game["first_reserved_at"]],
+            ["Última reserva", game["last_reserved_at"]]]
+    if game["closed"]:
+        rows.append(["Cantidad de ganadores", str(len(detail["winners"]))])
+    if stats["ahead"]:
+        # Pasa si alguien cambia sus números justo al completarse una vuelta, o
+        # si el administrador borra una selección: lo liberado sale primero
+        rows.append(["Adelantados por cambios de selección", str(stats["ahead"])])
+    if incomplete:
+        rows.append(["Jugadores sin 5 números exactos", str(incomplete)])
+    if stats["out_of_range"]:
+        rows.append([f"Números fuera del rango {fmt_number(0, digits)} a "
+                     f"{fmt_number(capacity - 1, digits)}",
+                     str(stats["out_of_range"])])
+    # Los apartados son del juego que está recibiendo reservas
+    if game["open"]:
+        rows.append(["Apartados sin confirmar al consultar",
+                     str(len(_held_numbers(conn, digits)))])
+
+    return [Spacer(1, 12), _cards(cards), *_section("Resumen del juego"),
+            _table(["Dato", "Resultado"],
+                   [[_p(a), _p(b, _STRONG)] for a, b in rows],
+                   [230, _WIDTH - 230])]
 
 
-def build_games_report(conn, games: List[Dict[str, Any]]) -> bytes:
-    """Un PDF con el reporte de cada juego; cada uno empieza en página nueva."""
-    today = datetime.now(_COLOMBIA).strftime("%d/%m/%Y")
-    st = getSampleStyleSheet()
+def _rounds_story(detail) -> list:
+    closed = detail["game"]["closed"]
+    capacity = thousands(detail["stats"]["capacity"])
+    rows = [[f"Vuelta {r['round']}", f"{thousands(r['given'])} de {capacity}",
+             thousands(r["missing"]), r["status"]] for r in detail["rounds"]]
+    fills = {i: _GREEN for i, r in enumerate(detail["rounds"])
+             if r["status"] == "Completa"}
+    return [*_section("Vuelta por vuelta",
+                      "Un número solo se repite cuando ya salieron todos. En verde: "
+                      "vueltas completas."),
+            _table(["Vuelta", "Números que salieron",
+                    "Faltaron" if closed else "Faltan", "Estado"],
+                   rows, [90, 180, 90, _WIDTH - 360], fills)]
+
+
+def _numbers_cell(player, detail) -> Paragraph:
+    """Los números del jugador, marcando repetidos y el ganador."""
+    uses = detail["stats"]["uses"]
+    parts = []
+    for n in player["numbers"]:
+        text = fmt_number(n, detail["game"]["digits"])
+        if uses.get(n, 0) > 1:
+            text += f"<font size='7' color='#B45309'>&nbsp;x{uses[n]}</font>"
+        if n == detail["game"]["winning_number"]:
+            text = f"<font color='#15803D'><u>{text}</u></font>"
+        parts.append(text)
+    return Paragraph(" &nbsp;&nbsp; ".join(parts), _NUMBERS)
+
+
+def _player_cell(player) -> Paragraph:
+    contact = " · ".join(x for x in (player["phone"], player["code"]) if x)
+    detail = " · ".join(x for x in (contact, player["plan"]) if x)
+    return Paragraph(
+        f"<b>{_escape(player['name'])}</b><br/>"
+        f"<font color='#6B7280' size='7.5'>{_escape(detail)}</font>", _TEXT)
+
+
+def _winners_story(detail) -> list:
+    story = _section(f"Ganadores · número {detail['winning']}")
+    if not detail["winners"]:
+        story.append(_p("Ningún jugador tenía ese número.", _STRONG))
+        return story
+    rows = [[_player_cell(p), _numbers_cell(p, detail), _date_cell(p["reserved_at"])]
+            for p in detail["winners"]]
+    story.append(_table(["Ganador", "Sus números", "Reservó"], rows,
+                        [215, _WIDTH - 295, 80],
+                        {i: _GREEN for i in range(len(rows))}))
+    return story
+
+
+def _players_story(detail) -> list:
+    rows, fills = [], {}
+    for i, p in enumerate(detail["players"]):
+        if p["won"]:
+            fills[i] = _GREEN
+        rows.append([str(i + 1), _player_cell(p), _numbers_cell(p, detail),
+                     _date_cell(p["reserved_at"])])
+    return [
+        *_section(f"Jugadores y sus números ({len(detail['players'])})",
+                  "En orden de reserva. x2, x3...: ese número lo tienen 2, 3 o más "
+                  "jugadores. En verde: ganador."),
+        _table(["#", "Jugador", "Sus números", "Reservó"], rows,
+               [28, 190, _WIDTH - 298, 80], fills),
+    ]
+
+
+def _holders_story(detail) -> list:
+    """Quién tiene cada número; los repetidos van resaltados."""
+    game = detail["game"]
+    rows, fills = [], {}
+    for i, (number, holders) in enumerate(detail["holders"]):
+        won = number == game["winning_number"]
+        names = "<br/>".join(
+            f"<font color='#6B7280'>{turn}.ª</font>&nbsp; {_escape(holder_label(p))}"
+            for turn, p in enumerate(holders, 1))
+        if won:
+            names += "<br/><b>NÚMERO GANADOR</b>"
+        if won or len(holders) > 1:
+            fills[i] = _GREEN if won else _ORANGE
+        rows.append([Paragraph(fmt_number(number, game["digits"]), _NUMBERS),
+                     str(len(holders)), Paragraph(names, _TEXT)])
+    return [
+        *_section(f"Quién tiene cada número ({thousands(len(detail['holders']))})",
+                  "En naranja: números repetidos. En verde: el ganador. 1.ª es quien "
+                  "lo recibió primero, 2.ª quien lo recibió al repetirse, y así "
+                  "sucesivamente."),
+        _table(["Número", "Veces", "Quién lo tiene"], rows,
+               [70, 45, _WIDTH - 115], fills),
+    ]
+
+
+def _pending_story(detail) -> list:
+    """Lo que falta (o faltó al cerrar) en la vuelta en curso."""
+    game, stats = detail["game"], detail["stats"]
+    digits, pending = game["digits"], stats["pending"]
+    title = pending_title(stats, game["closed"])
+
+    if len(pending) > MAX_PENDING_LISTED:
+        return [*_section(title), _p(
+            "Son demasiados para listarlos. Aparecen aquí cuando falten "
+            f"{thousands(MAX_PENDING_LISTED)} o menos.")]
+
+    base = [("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+            ("TEXTCOLOR", (0, 0), (-1, -1), _INK),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 1.5, colors.white),
+            ("LEFTPADDING", (0, 0), (-1, -1), 1),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+
+    if digits <= _MAX_GRID_DIGITS:
+        # Cuadro completo: en verde lo pendiente, en gris lo que ya salió
+        def text(n: int) -> str:
+            times = stats["uses"].get(n, 0)
+            return fmt_number(n, digits) + (f" x{times}" if times > 1 else "")
+
+        grid = [[text(r * 10 + c) for c in range(10)]
+                for r in range(stats["capacity"] // 10)]
+        marks = base + [("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                        ("BACKGROUND", (0, 0), (-1, -1), _ZEBRA),
+                        ("TEXTCOLOR", (0, 0), (-1, -1), _MUTED)]
+        for n in pending:
+            cell = (n % 10, n // 10)
+            marks += [("BACKGROUND", cell, cell, _GREEN),
+                      ("TEXTCOLOR", cell, cell, _INK),
+                      ("FONTNAME", cell, cell, "Helvetica-Bold")]
+        note = ("En verde: pendientes en esta vuelta. En gris: ya salieron. "
+                "x2, x3...: veces que está reservado.")
+    else:
+        grid = [[fmt_number(n, digits) for n in pending[i:i + 10]]
+                for i in range(0, len(pending), 10)]
+        grid[-1] += [""] * (10 - len(grid[-1]))
+        marks = base + [("FONTSIZE", (0, 0), (-1, -1), 9),
+                        ("BACKGROUND", (0, 0), (-1, -1), _ZEBRA)]
+        note = ""
+
+    table = LongTable(grid, colWidths=[_WIDTH / 10] * 10)
+    table.setStyle(TableStyle(marks))
+    story = [*_section(title, note), table]
+    # Un cuadro corto no se parte entre dos páginas
+    return [KeepTogether(story)] if len(grid) <= 20 else story
+
+
+def _game_story(conn, detail: Dict[str, Any], now: str) -> list:
+    game = detail["game"]
+    subtitle = f"{game['status']} · Consulta del {now} (hora de Colombia)"
+    if not game["closed"]:
+        subtitle += " · Los datos cambian con nuevas reservas"
+    story = [_banner(f"Juego #{game['id']} · {mode_label(game['digits'])}", subtitle)]
+    story += _summary_story(conn, detail)
+    story += _rounds_story(detail)
+    if game["closed"]:
+        story += _winners_story(detail)
+    story += _players_story(detail)
+    story += _holders_story(detail)
+    story += _pending_story(detail)
+    return story
+
+
+def _page_footer(canvas, doc) -> None:
+    canvas.saveState()
+    canvas.setStrokeColor(_LINE)
+    canvas.line(_MARGIN, 34, letter[0] - _MARGIN, 34)
+    canvas.setFillColor(_MUTED)
+    canvas.setFont("Helvetica", 7.5)
+    canvas.drawString(_MARGIN, 22, "CM APP · Reporte de juegos")
+    canvas.drawRightString(letter[0] - _MARGIN, 22, f"Página {doc.page}")
+    canvas.restoreState()
+
+
+def build_games_report(
+    conn, games: List[Dict[str, Any]], full: bool = True
+) -> bytes:
+    """
+    full: el detalle de cada juego, cada uno en página nueva.
+    Sin full: solo la tabla de juegos y los ganadores.
+    """
+    now = datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M")
     out = BytesIO()
-    title = (f"Revisión del juego #{games[0]['id']}" if len(games) == 1
-             else "Revisión de juegos activos")
-    doc = SimpleDocTemplate(out, pagesize=letter, title=title)
+    title = (f"Juego #{games[0]['id']}" if len(games) == 1
+             else "Reporte de juegos")
+    doc = SimpleDocTemplate(out, pagesize=letter, title=title, author="CM APP",
+                            leftMargin=_MARGIN, rightMargin=_MARGIN,
+                            topMargin=_MARGIN, bottomMargin=48)
 
-    story: list = []
-    for index, game in enumerate(games):
-        if index:
-            story.append(PageBreak())
-        story += _game_story(game, _game_data(conn, game), today, st)
+    details = [game_detail(conn, game) for game in games]
+    if full:
+        story: list = _overview_story(details) if len(details) > 1 else []
+        for index, detail in enumerate(details):
+            if index:
+                story.append(PageBreak())
+            story += _game_story(conn, detail, now)
+    else:
+        story = _brief_story(details)
 
-    doc.build(story)
+    doc.build(story, onFirstPage=_page_footer, onLaterPages=_page_footer)
     return out.getvalue()

@@ -1,6 +1,5 @@
 // lib/presentation/screens/admin_dashboard/admin_dashboard_screen.dart
 import 'dart:io';                           // 👈 NUEVO
-import 'package:http/http.dart' as http;   // 👈 NUEVO
 import 'package:path_provider/path_provider.dart'; // 👈 NUEVO
 import 'package:open_filex/open_filex.dart';     // ya lo tenías
 import 'package:share_plus/share_plus.dart';     // 👈 NUEVO
@@ -22,7 +21,6 @@ import 'widgets/games_report.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
-import 'package:open_filex/open_filex.dart'; 
 
 enum _ReportAction { close, open, share }
 
@@ -94,173 +92,32 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
-  /// 🔹 Descarga el CSV de juegos activos y ofrece abrirlo o compartirlo.
-  Future<void> _downloadExcelReport() async {
-    // 0) Confirmación previa
-    final confirm = await AppDialogs.confirmPlain(
-      context: context,
-      title: 'Descargar informe',
-      message: '¿Deseas descargar el informe de juegos activos y números reservados?',
-      okText: 'Descargar',
-      icon: Icons.download_rounded,
-    );
+  bool _buildingReport = false;
 
-    if (confirm != true) return;
-
-    try {
-      // 1) Token JWT (ajusta el método si se llama distinto)
-      final token = await SessionManager().getToken();
-
-      // 2) Base URL (sin /api)
-      final base = ApiService.defaultBaseUrl; // ej: http://10.0.2.2:8000
-
-      // 3) URL completa correcta (con /api/admin/...)
-      final url = '$base/api/admin/dashboard/export-active-games';
-      debugPrint('[admin/export] GET $url');
-
-      final uri = Uri.parse(url);
-
-      // 4) Petición HTTP
-      final resp = await http.get(
-        uri,
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'text/csv',
-        },
-      );
-
-      debugPrint(
-        '[admin/export] status=${resp.statusCode} len=${resp.bodyBytes.length}',
-      );
-
-      if (resp.statusCode != 200) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showAppSnackBar(
-          SnackBar(
-            content:
-                Text('Error al descargar informe (${resp.statusCode})'),
-          ),
-        );
-        return;
-      }
-
-      // 5) En web: descarga directa desde el navegador
-      if (kIsWeb) {
-        downloadBytesInBrowser(
-          resp.bodyBytes,
-          fileName: 'juegos_activos.csv',
-          mimeType: 'text/csv',
-        );
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showAppSnackBar(
-          const SnackBar(content: Text('Informe descargado (juegos_activos.csv)')),
-        );
-        return;
-      }
-
-      // 5b) Guardar archivo en documentos de la app
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/juegos_activos.csv');
-      await file.writeAsBytes(resp.bodyBytes, flush: true);
-
-      if (!mounted) return;
-
-      // 6) Preguntar qué quiere hacer: abrir o compartir
-      final action = await showDialog<_ReportAction>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Informe descargado'),
-          content: Text(
-            'El informe se guardó en:\n${file.path}\n\n¿Qué deseas hacer?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.close),
-              child: const Text('Cerrar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.share),
-              child: const Text('Compartir'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.open),
-              child: const Text('Abrir'),
-            ),
-          ],
-        ),
-      );
-
-      if (action == _ReportAction.open) {
-        final result = await OpenFilex.open(file.path);
-        debugPrint(
-            '[admin/export] open result: ${result.type} - ${result.message}');
-
-        if (result.type != ResultType.done) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showAppSnackBar(
-            const SnackBar(
-              content: Text(
-                'No se pudo abrir el informe.\n'
-                'Instala una app que pueda abrir archivos CSV (por ejemplo, Excel o Google Sheets).',
-              ),
-              duration: Duration(seconds: 4),
-            ),
-          );
-        }
-      } else if (action == _ReportAction.share) {
-        try {
-          await Share.shareXFiles(
-            [XFile(file.path)],
-            text: 'Informe de juegos activos y números reservados',
-          );
-        } catch (e, st) {
-          debugPrint('Error al compartir informe: $e\n$st');
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showAppSnackBar(
-            const SnackBar(
-              content: Text('No se pudo compartir el informe.'),
-            ),
-          );
-        }
-      }
-    } catch (e, st) {
-      debugPrint('Error descargando informe: $e\n$st');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showAppSnackBar(
-        const SnackBar(
-          content: Text('Ocurrió un error al descargar el informe.'),
-        ),
-      );
-    }
-  }
-
-
-  bool _buildingPdf = false;
-
-  /// Descarga el reporte PDF y ofrece abrirlo o compartirlo.
-  Future<void> _downloadPdfReport() async {
-    if (_buildingPdf) return;
-    _buildingPdf = true;
+  /// Descarga un reporte (Excel o PDF) y ofrece abrirlo o compartirlo.
+  Future<void> _downloadReport(ReportFormat format) async {
+    if (_buildingReport) return;
+    _buildingReport = true;
     final messenger = ScaffoldMessenger.of(context);
     void notify(String text) =>
         messenger.showAppSnackBar(SnackBar(content: Text(text)));
     try {
-      final games = await fetchActiveGames();
+      final games = await fetchReportGames();
       if (!mounted) return;
       if (games.isEmpty) {
-        notify('No hay juegos activos con números reservados.');
+        notify('Todavía no hay juegos con números reservados.');
         return;
       }
-      final choice = await pickReportGame(context, games);
+      final choice = await pickReport(context, format, games);
       if (choice == null) return;
       notify('Generando el reporte…');
-      final report = await fetchGamesReport(choice == 0 ? null : choice);
+      final report = await fetchReport(format, choice);
 
       if (kIsWeb) {
         downloadBytesInBrowser(
           report.bytes,
           fileName: report.name,
-          mimeType: 'application/pdf',
+          mimeType: report.mimeType,
         );
         return;
       }
@@ -301,10 +158,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         await Share.shareXFiles([XFile(file.path)], text: 'Reporte de juegos');
       }
     } catch (e) {
-      debugPrint('Error en el reporte PDF: $e');
-      notify('No se pudo descargar el reporte PDF.');
+      debugPrint('Error en el reporte: $e');
+      notify('No se pudo descargar el reporte.');
     } finally {
-      _buildingPdf = false;
+      _buildingReport = false;
     }
   }
 
@@ -502,14 +359,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           IconButton(
             tooltip: 'Reporte de juegos (PDF)',
             icon: const Icon(Icons.picture_as_pdf_outlined),
-            onPressed: _downloadPdfReport,
+            onPressed: () => _downloadReport(ReportFormat.pdf),
           ),
-IconButton(
-  tooltip: 'Exportar informe (Excel)',
-  icon: const Icon(Icons.grid_on_outlined),
-  onPressed: _downloadExcelReport,
-),
-
+          IconButton(
+            tooltip: 'Reporte de juegos (Excel)',
+            icon: const Icon(Icons.grid_on_outlined),
+            onPressed: () => _downloadReport(ReportFormat.excel),
+          ),
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),

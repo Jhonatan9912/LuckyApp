@@ -2,7 +2,8 @@
 from datetime import datetime
 import logging
 from flask import Blueprint, Response, request, jsonify
-from app.services.admin.report_service import build_games_report, list_active_games
+from app.services.admin.report_data import DETAILS, STATES, list_report_games
+from app.services.admin.report_service import build_games_report
 from app.security.guards import current_user_id, protect_blueprint_admin
 from app.db.database import db  # <- tu SQLAlchemy()
 from app.services.admin.games_service import (
@@ -54,20 +55,28 @@ def admin_list_games():
         if conn:
             conn.close()                       # ✅ cerrar
 
-# GET /api/admin/games/report/active  → juegos disponibles para el reporte
+# GET /api/admin/games/report/list?state=active|closed|all  → juegos del selector
+# GET /api/admin/games/report/active  → solo activos (apps ya instaladas)
+@admin_games_bp.get("/report/list")
 @admin_games_bp.get("/report/active")
 def admin_report_games():
+    default = "active" if request.path.endswith("/active") else "all"
+    state = request.args.get("state") or default
+    if state not in STATES:
+        return jsonify({"error": "state inválido"}), 400
     conn = None
     try:
         conn = db.engine.raw_connection()
-        return jsonify({"items": list_active_games(conn)}), 200
+        return jsonify({"items": list_report_games(conn, state=state)}), 200
     except Exception:
         return _server_error(request.endpoint or "")
     finally:
         if conn:
             conn.close()
 
-# GET /api/admin/games/report/pdf[?game_id=N]  → sin game_id: todos los activos
+# GET /api/admin/games/report/pdf?game_id=N  → un juego (activo o cerrado)
+# GET /api/admin/games/report/pdf[?state=active|closed|all][&detail=summary|full]
+#     → varios, resumido (por defecto) o completo
 @admin_games_bp.get("/report/pdf")
 def admin_report_pdf():
     raw = request.args.get("game_id")
@@ -75,15 +84,23 @@ def admin_report_pdf():
         game_id = int(raw) if raw else None
     except ValueError:
         return jsonify({"error": "game_id inválido"}), 400
+    state = request.args.get("state") or "active"
+    if state not in STATES:
+        return jsonify({"error": "state inválido"}), 400
+    detail = request.args.get("detail") or "summary"
+    if detail not in DETAILS:
+        return jsonify({"error": "detail inválido"}), 400
 
     conn = None
     try:
         conn = db.engine.raw_connection()
-        games = list_active_games(conn, game_id)
+        games = list_report_games(conn, state=state, game_id=game_id)
         if not games:
-            return jsonify({"error": "No hay juegos activos con números reservados"}), 404
-        pdf = build_games_report(conn, games)
-        name = f"Revision-juego-{game_id}.pdf" if game_id else "Revision-juegos-activos.pdf"
+            return jsonify({"error": "No hay juegos con números reservados"}), 404
+        # Un solo juego siempre va completo
+        pdf = build_games_report(
+            conn, games, full=game_id is not None or detail == "full")
+        name = f"juego-{game_id if game_id is not None else state}.pdf"
         return Response(pdf, mimetype="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{name}"',
             "Cache-Control": "no-store",

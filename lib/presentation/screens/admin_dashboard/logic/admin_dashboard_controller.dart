@@ -800,23 +800,21 @@ Future<List<String>> updatePlayerNumbers({
     throw Exception(msg);
   }
 
-  // 409: conflicto con números ya tomados por OTRO jugador
+  // 409: la balota todavía no se puede repetir (la vuelta no se ha completado)
   if (res.statusCode == 409) {
+    var txt = '';
     try {
       final Map<String, dynamic> body =
           json.decode(res.body) as Map<String, dynamic>;
       final List conflict = (body['conflict'] as List?) ?? const [];
-      final txt = conflict
+      txt = conflict
           .map((e) => e.toString().padLeft(d, '0')) // 👈 usamos d
           .join(', ');
-      throw Exception(
-        'Los siguientes números ya están reservados en este juego: $txt',
-      );
-    } catch (_) {
-      throw Exception(
-        'Algunas balotas ya están reservadas por otro jugador.',
-      );
-    }
+    } catch (_) {}
+    throw Exception(
+      'Estos números ya salieron y no se pueden repetir hasta que se completen '
+      'todos${txt.isEmpty ? '.' : ': $txt'}',
+    );
   }
 
   // 4xx/5xx: toma sólo el mensaje humano del backend

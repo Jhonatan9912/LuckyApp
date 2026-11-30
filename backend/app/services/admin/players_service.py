@@ -1,7 +1,10 @@
 # app/services/admin/players_service.py
+from collections import Counter
 from typing import Any, Dict, List, Literal
 from sqlalchemy import text
 from app.db.database import db
+from app.services.games.games_service import _lock_numbers
+from app.services.games.rounds import numbers_out_of_turn
 
 State = Literal["active", "historical", "all"]
 
@@ -212,7 +215,7 @@ def update_player_numbers(game_id: int, user_id: int, numbers: List[str]) -> Lis
     Actualiza las balotas del jugador (user_id) en el juego (game_id).
     - Valida formato según digits del juego (3 o 4 dígitos).
     - Valida duplicados en el payload.
-    - Valida que no estén tomadas por OTRO jugador.
+    - Valida que no repitan un número antes de completar la vuelta.
     - Bloquea si el juego tiene ganador o ya pasó la hora del sorteo.
     - Reemplaza (delete + insert) de forma transaccional.
     Retorna la lista final (int) guardada.
@@ -261,19 +264,24 @@ def update_player_numbers(game_id: int, user_id: int, numbers: List[str]) -> Lis
     if len(set(ints)) != len(ints):
         raise ValueError("No puedes repetir balotas en la edición.")
 
-    # --- ¿Alguna balota ya está tomada por otro jugador? ---
-    taken = db.session.execute(
-        text("""
-            SELECT number
-            FROM game_numbers
-            WHERE game_id = :gid
-              AND taken_by <> :uid
-              AND number = ANY(:nums)
-        """),
-        {"gid": game_id, "uid": user_id, "nums": ints},
-    ).scalars().all()
+    # --- ¿Las balotas nuevas respetan la vuelta en curso? ---
+    # Un número solo se repite cuando ya salieron todos. Las que el jugador
+    # conserva no se vuelven a validar.
+    _lock_numbers(digits)
+    rows_in_game = db.session.execute(
+        text("SELECT number, taken_by FROM game_numbers WHERE game_id = :gid"),
+        {"gid": game_id},
+    ).fetchall()
+    own = {int(n) for n, uid in rows_in_game if uid == user_id}
+    uses = Counter(int(n) for n, _ in rows_in_game)
+
+    added = [n for n in ints if n not in own]
+    # Las conservadas quedan fuera del reparto: se marcan como las más usadas
+    for n in own.intersection(ints):
+        uses[n] = len(rows_in_game) + 1
+    taken = numbers_out_of_turn(10 ** digits, uses, added)
     if taken:
-        raise NumbersConflict(list(map(int, taken)))
+        raise NumbersConflict(taken)
 
     # --- Reemplazo atómico ---
     try:

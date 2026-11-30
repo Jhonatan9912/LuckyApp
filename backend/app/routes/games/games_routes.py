@@ -168,6 +168,8 @@ def release(game_id: int):
 
     res = games_service.release_selection(user_id=uid, game_id=game_id)
     if not res.get("ok"):
+        if res.get("code") == "GAME_LOCKED":
+            return jsonify({"ok": False, "code": "GAME_LOCKED", "message": res["error"]}), 409
         current_app.logger.error("release_selection failed: %s", res.get("error"))
         return jsonify({"ok": False, "code": "RELEASE_ERROR", "message": "No se pudo liberar la reserva"}), 500
 
