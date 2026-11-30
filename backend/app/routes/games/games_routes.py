@@ -81,6 +81,14 @@ def generate():
             }
         }), 200
 
+    except games_service.ReservationsClosed:
+        db.session.rollback()
+        # Las apps ya instaladas solo muestran el mensaje del código NO_NUMBERS
+        return jsonify({
+            "ok": False,
+            "code": "NO_NUMBERS",
+            "message": games_service.CLOSED_MESSAGE
+        }), 409
     except games_service.NoNumbersAvailable:
         db.session.rollback()
         return jsonify({

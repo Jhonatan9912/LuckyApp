@@ -23,6 +23,7 @@ from app.routes.referrals.referrals_routes import referrals_bp, referrals_public
 from app.routes.dev_mock import dev_bp
 from app.routes.payouts.banks_routes import meta_bp
 from app.routes.account.account_routes import account_bp
+from app.routes.gold_routes import gold_bp, admin_gold_bp
 
 def register_routes(app):
     app.register_blueprint(identification_bp)
@@ -52,3 +53,5 @@ def register_routes(app):
     app.register_blueprint(meta_bp)
     app.register_blueprint(referrals_public_bp)
     app.register_blueprint(account_bp)
+    app.register_blueprint(gold_bp)
+    app.register_blueprint(admin_gold_bp)

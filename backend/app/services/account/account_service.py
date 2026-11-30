@@ -80,6 +80,22 @@ def _has_active_paid_subscription(user_id: int) -> bool:
         return False
 
 
+def _has_open_gold_ticket(user_id: int) -> bool:
+    """Tiene una reserva Gold (pagada o pendiente) en un juego sin ganador."""
+    try:
+        return db.session.execute(text("""
+            SELECT 1 FROM gold_tickets t
+            JOIN gold_games g ON g.id = t.game_id
+            WHERE t.user_id = :uid AND t.status <> 'rejected'
+              AND g.winning_number IS NULL
+            LIMIT 1
+        """), {"uid": int(user_id)}).first() is not None
+    except Exception:
+        log.exception("gold ticket check failed uid=%s", user_id)
+        db.session.rollback()
+        return False
+
+
 def delete_account(user_id: int, password: str) -> dict:
     """
     Elimina (anonimiza) la cuenta del usuario autenticado.
@@ -101,6 +117,12 @@ def delete_account(user_id: int, password: str) -> dict:
             "PENDING_COMMISSIONS",
             "Tienes comisiones pendientes por cobrar. Cóbralas o espera a que se "
             "resuelvan antes de eliminar tu cuenta.",
+        )
+    if _has_open_gold_ticket(user_id):
+        raise AccountDeletionBlocked(
+            "OPEN_GOLD_TICKET",
+            "Tienes números Gold en un juego que aún no tiene ganador. Podrás "
+            "eliminar tu cuenta cuando se anuncie.",
         )
     if _has_active_paid_subscription(user_id):
         raise AccountDeletionBlocked(

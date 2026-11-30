@@ -80,8 +80,8 @@ def players_update_numbers(user_id: int, game_id: int):
         # 409 → coincide con lo que parsea tu Flutter (clave 'conflict')
         return jsonify({
             "ok": False,
-            "error": "Estos números ya están reservados en este juego.",
-            "conflict": [f"{n:03d}" for n in nc.numbers],   # 👈 singular
+            "error": "Estos números no se pueden repetir hasta completar la vuelta.",
+            "conflict": nc.numbers,   # 👈 singular; la app rellena los ceros
         }), 409
     except GameLocked:
         # 423 Locked → juego ya alcanzó su fecha/hora
