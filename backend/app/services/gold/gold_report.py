@@ -32,7 +32,8 @@ def list_gold_report_games(
                    COUNT(t.id) FILTER (WHERE t.status = 'pending'),
                    COUNT(t.id) FILTER (WHERE t.status = 'rejected'),
                    COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'approved'), 0),
-                   COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'pending'), 0)
+                   COALESCE(SUM(t.amount) FILTER (WHERE t.status = 'pending'), 0),
+                   g.prize
             FROM public.gold_games g
             JOIN public.gold_tickets t ON t.game_id = g.id
             LEFT JOIN public.lotteries l ON l.id = g.lottery_id
@@ -48,7 +49,9 @@ def list_gold_report_games(
     for r in rows:
         closed = r[4] is not None
         paid, pending, rejected = int(r[8]), int(r[9]), int(r[10])
+        prize = money(r[13]) if r[13] else "-"
         extra = [
+            ("Premio", prize),
             ("Valor por número", money(r[5]) if r[5] else "-"),
             ("Reservas pagadas", str(paid)),
             ("Reservas pendientes de pago", str(pending)),
@@ -72,6 +75,7 @@ def list_gold_report_games(
             "first_reserved_at": _colombia_time(r[6]),
             "last_reserved_at": _colombia_time(r[7]),
             "extra": extra,
+            "prize_text": prize,
         })
     return games
 

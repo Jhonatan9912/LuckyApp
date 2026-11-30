@@ -82,6 +82,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
   Future<void> _reserve() async {
     final state = _state!;
     final total = (state['total'] as num).toInt();
+    final prize = (state['prize'] as num).toInt();
     final payment = state['payment'] as Map<String, dynamic>;
     final numbers = _selected.toList()..sort();
 
@@ -91,6 +92,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
           '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
       payment: payment,
       total: total,
+      prize: prize,
       okText: 'Sí, reservar',
       cancelText: 'Volver',
     );
@@ -98,7 +100,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
 
     setState(() => _busy = true);
     try {
-      await _api.reserve(numbers, total);
+      await _api.reserve(numbers, total, prize);
       _selected.clear();
       await _load();
       if (!mounted) return;
@@ -109,6 +111,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
             'confirme tu pago verás "Reservado".',
         payment: payment,
         total: total,
+        prize: prize,
         okText: 'Entendido',
       );
     } on GoldException catch (e) {
@@ -129,6 +132,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
     required String note,
     required Map<String, dynamic> payment,
     required int total,
+    required int prize,
     required String okText,
     String? cancelText,
   }) {
@@ -146,6 +150,8 @@ class _GoldPlayViewState extends State<GoldPlayView> {
               children: [
                 Text(note, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
+                GoldPrizeCard(prize),
+                const SizedBox(height: 10),
                 GoldPaymentCard(payment: payment, total: total),
               ],
             ),
@@ -248,6 +254,8 @@ class _GoldPlayViewState extends State<GoldPlayView> {
         style: text.titleLarge?.copyWith(fontWeight: FontWeight.w900),
       ),
       Text(goldSchedule(game)),
+      gap,
+      GoldPrizeCard((state['prize'] as num).toInt()),
       gap,
       if (ticket != null) ...[
         GoldBox(
@@ -416,6 +424,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
                 const SizedBox(height: 6),
                 Text(goldNumbers(h['numbers'] as List)),
                 Text(goldSchedule(h)),
+                if (h['prize'] != null) Text('Premio: ${goldMoney(h['prize'])}'),
                 Text(
                   h['winning_number'] == null
                       ? 'Sin resultado todavía'

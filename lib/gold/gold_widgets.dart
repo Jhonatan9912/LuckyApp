@@ -117,6 +117,57 @@ class GoldBalls extends StatelessWidget {
   }
 }
 
+/// Lo que se gana, en grande.
+class GoldPrizeCard extends StatelessWidget {
+  final int prize;
+  const GoldPrizeCard(this.prize, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const ink = Color(0xFF1A1300);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFF6E27A), goldAccent],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Column(
+        children: [
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.emoji_events_rounded, color: ink, size: 20),
+              SizedBox(width: 6),
+              Text(
+                'Premio',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          // Un premio largo se encoge en vez de cortarse
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              goldMoney(prize),
+              maxLines: 1,
+              style: const TextStyle(
+                color: ink,
+                fontSize: 34,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A dónde y cuánto consignar, en grande.
 class GoldPaymentCard extends StatelessWidget {
   final Map<String, dynamic> payment;

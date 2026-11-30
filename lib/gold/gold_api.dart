@@ -111,8 +111,11 @@ class GoldApi {
   Future<Map<String, dynamic>> state() async =>
       _map((await _send('GET', '/gold/state'))['data']);
 
-  Future<void> reserve(List<int> numbers, int total) =>
-      _send('POST', '/gold/reserve', {'numbers': numbers, 'total': total});
+  Future<void> reserve(List<int> numbers, int total, int prize) => _send(
+    'POST',
+    '/gold/reserve',
+    {'numbers': numbers, 'total': total, 'prize': prize},
+  );
 
   // Administrador
   Future<Map<String, dynamic>?> settings() async {

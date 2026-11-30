@@ -63,7 +63,8 @@ def state():
 @_handled
 def reserve():
     data = _body()
-    result = gold.reserve(int(get_jwt_identity()), data.get("numbers"), data.get("total"))
+    result = gold.reserve(int(get_jwt_identity()), data.get("numbers"),
+                          data.get("total"), data.get("prize"))
     return jsonify({"ok": True, "data": result})
 
 

@@ -356,6 +356,9 @@ def build_excel_report(
         "Máx. veces un número", "Número ganador", "Cantidad ganadores",
         "Ganadores", "Primera reserva", "Última reserva",
     ]
+    has_prize = bool(games) and "prize_text" in games[0]
+    if has_prize:
+        summary_headers.append("Premio")
     generated = datetime.now(COLOMBIA).strftime("%d/%m/%Y %H:%M (Colombia)")
     hint = ("Toca el número de un juego para ver su detalle." if full else
             "Reporte resumido: en las demás hojas puedes filtrar por juego, jugador "
@@ -380,6 +383,7 @@ def build_excel_report(
             len(detail["winners"]) if game["closed"] else "-",
             winners_text(detail) or "Pendiente", game["first_reserved_at"],
             game["last_reserved_at"],
+            *([game["prize_text"]] if has_prize else []),
         ])
         for column in (10, 16):  # textos largos: en varias líneas
             summary.cell(row=summary_row, column=column).alignment = _WRAP
@@ -436,7 +440,7 @@ def build_excel_report(
                                f"{summary_row}")
     summary.freeze_panes = "B5"
     _setup(summary, [10, 14, 20, 20, 14, 12, 12, 14, 12, 38, 14, 14, 14, 14, 14,
-                     44, 22, 22], _NAVY, 4)
+                     44, 22, 22, 18], _NAVY, 4)
     for sheet in (rounds, winners, everyone, by_number):
         sheet.finish()
 

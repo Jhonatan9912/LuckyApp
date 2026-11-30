@@ -277,7 +277,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                       tint: goldOrange,
                       child: Text(
                         'Gold aún no está disponible para los jugadores. '
-                        'Configura el valor y los datos de pago.',
+                        'Configura el premio, el valor y los datos de pago.',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -566,6 +566,7 @@ class _Totals extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
+        if (game['prize'] != null) item('Premio', goldMoney(game['prize'])),
         item('Pendientes', '${game['pending']}'),
         item('Pagadas', '${game['approved']}'),
         item('Rechazadas', '${game['rejected']}'),
@@ -801,6 +802,9 @@ class _PaymentFormState extends State<_PaymentForm> {
       ? null
       : _text('account_type');
   late final _price = TextEditingController(text: _text('price_per_number'));
+  late final _prize = TextEditingController(
+    text: widget.settings?['prize'] == null ? '' : _text('prize'),
+  );
   late final _bank = TextEditingController(text: _text('bank_name'));
   late final _wallet = TextEditingController(text: _text('wallet_name'));
   late final _number = TextEditingController(text: _text('account_number'));
@@ -810,7 +814,7 @@ class _PaymentFormState extends State<_PaymentForm> {
 
   @override
   void dispose() {
-    for (final c in [_price, _bank, _wallet, _number, _holder]) {
+    for (final c in [_price, _prize, _bank, _wallet, _number, _holder]) {
       c.dispose();
     }
     super.dispose();
@@ -819,6 +823,11 @@ class _PaymentFormState extends State<_PaymentForm> {
   int? get _priceValue {
     final v = int.tryParse(_price.text.trim());
     return v != null && v > 0 && v <= 10000000 ? v : null;
+  }
+
+  int? get _prizeValue {
+    final v = int.tryParse(_prize.text.trim());
+    return v != null && v > 0 && v <= 100000000000 ? v : null;
   }
 
   String get _numberLabel => switch (_method) {
@@ -855,6 +864,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       message:
           'Revisa bien: a $_numberLabel ${_number.text.trim()} (a nombre de '
           '${_holder.text.trim()}) van a consignar los jugadores.\n'
+          'Premio: ${goldMoney(_prizeValue!)}.\n'
           'Valor: ${goldMoney(price)} por número, ${goldMoney(price * 5)} en '
           'total.',
       okText: 'Guardar',
@@ -863,6 +873,7 @@ class _PaymentFormState extends State<_PaymentForm> {
     if (!confirmed) return;
     await widget.onSave({
       'price_per_number': price,
+      'prize': _prizeValue,
       'method_type': _method,
       'bank_name': _bank.text.trim(),
       'account_type': _accountType,
@@ -881,6 +892,27 @@ class _PaymentFormState extends State<_PaymentForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            TextFormField(
+              controller: _prize,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Premio que se gana (pesos)',
+                prefixText: '\$ ',
+                hintText: '300000',
+              ),
+              validator: (_) => _prizeValue == null
+                  ? 'Escribe el premio, sin puntos'
+                  : null,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _prizeValue == null
+                  ? 'Es lo que verá el jugador antes de reservar.'
+                  : 'El jugador verá: Premio ${goldMoney(_prizeValue!)}',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _price,
               keyboardType: TextInputType.number,
@@ -903,8 +935,8 @@ class _PaymentFormState extends State<_PaymentForm> {
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             const Text(
-              'Si el juego actual ya tiene reservas, el valor nuevo se aplica '
-              'al siguiente. Los datos de pago cambian de inmediato.',
+              'Si el juego actual ya tiene reservas, el premio y el valor nuevos '
+              'se aplican al siguiente. Los datos de pago cambian de inmediato.',
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
