@@ -137,7 +137,7 @@ def game_players(conn, game: Dict[str, Any]) -> List[Dict[str, Any]]:
         cur.execute("""
             SELECT gn.taken_by,
                    COALESCE(u.name, ''),
-                   COALESCE(u.phone, ''),
+                   CASE WHEN u.deleted_at IS NULL THEN COALESCE(u.phone, '') ELSE '' END,
                    COALESCE(u.public_code, ''),
                    ARRAY_AGG(gn.number ORDER BY gn.position),
                    MIN(gn.taken_at),
@@ -148,7 +148,7 @@ def game_players(conn, game: Dict[str, Any]) -> List[Dict[str, Any]]:
             LEFT JOIN public.user_subscriptions s
                    ON s.user_id = gn.taken_by AND s.entitlement = 'pro'
             WHERE gn.game_id = %(gid)s
-            GROUP BY gn.taken_by, u.name, u.phone, u.public_code,
+            GROUP BY gn.taken_by, u.name, u.phone, u.deleted_at, u.public_code,
                      s.last_product_id, s.expires_at
             ORDER BY MIN(gn.taken_at), gn.taken_by
         """, {"gid": game["id"]})

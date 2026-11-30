@@ -28,6 +28,7 @@ DIGITS = 2
 CAPACITY = 100
 PICKS = 5
 MAX_PRICE = 10_000_000
+MAX_PRIZE = 100_000_000_000
 METHODS = ("bank", "wallet", "key")
 ACCOUNT_TYPES = ("ahorros", "corriente")
 STATUS_LABELS = {
@@ -69,6 +70,9 @@ _SCHEMA = [
     CREATE UNIQUE INDEX IF NOT EXISTS uq_gold_one_open_game
         ON gold_games ((TRUE)) WHERE winning_number IS NULL
     """,
+    # Premio en pesos. Se agrega aparte porque las tablas ya existen en producción
+    "ALTER TABLE gold_settings ADD COLUMN IF NOT EXISTS prize BIGINT",
+    "ALTER TABLE gold_games ADD COLUMN IF NOT EXISTS prize BIGINT",
     """
     CREATE TABLE IF NOT EXISTS gold_tickets (
         id          SERIAL PRIMARY KEY,
@@ -166,11 +170,18 @@ def save_settings(data: dict, admin_id: int) -> Dict[str, Any]:
     if not 0 < price <= MAX_PRICE:
         raise GoldError("INVALID", f"El valor por número va de $1 a {money(MAX_PRICE)}.")
 
+    try:
+        prize = int(data.get("prize"))
+    except (TypeError, ValueError):
+        raise GoldError("INVALID", "Escribe el valor del premio.")
+    if not 0 < prize <= MAX_PRIZE:
+        raise GoldError("INVALID", f"El premio va de $1 a {money(MAX_PRIZE)}.")
+
     method = data.get("method_type")
     if method not in METHODS:
         raise GoldError("INVALID", "Elige el tipo de cuenta.")
 
-    values = {"price": price, "method": method, "bank": "", "atype": "",
+    values = {"price": price, "prize": prize, "method": method, "bank": "", "atype": "",
               "wallet": "", "uid": admin_id}
     if method == "bank":
         values["bank"] = _clean(data, "bank_name", "Banco")
@@ -188,11 +199,12 @@ def save_settings(data: dict, admin_id: int) -> Dict[str, Any]:
 
     _lock()
     db.session.execute(text("""
-        INSERT INTO gold_settings (id, price_per_number, method_type, bank_name,
+        INSERT INTO gold_settings (id, price_per_number, prize, method_type, bank_name,
             account_type, wallet_name, account_number, holder_name, updated_by)
-        VALUES (1, :price, :method, :bank, :atype, :wallet, :number, :holder, :uid)
+        VALUES (1, :price, :prize, :method, :bank, :atype, :wallet, :number, :holder, :uid)
         ON CONFLICT (id) DO UPDATE SET
-            price_per_number = :price, method_type = :method, bank_name = :bank,
+            price_per_number = :price, prize = :prize, method_type = :method,
+            bank_name = :bank,
             account_type = :atype, wallet_name = :wallet, account_number = :number,
             holder_name = :holder, updated_by = :uid, updated_at = NOW()
     """), values)
@@ -222,7 +234,7 @@ def _game_row(game_id: int) -> Optional[dict]:
     return _one(f"""
         SELECT g.id, g.lottery_id, COALESCE(l.name, g.lottery_name, '') AS lottery,
                g.scheduled_date, g.scheduled_time, g.winning_number,
-               g.price_per_number, {_SQL_DRAW_PASSED} AS draw_passed
+               g.price_per_number, g.prize, {_SQL_DRAW_PASSED} AS draw_passed
         FROM gold_games g
         LEFT JOIN lotteries l ON l.id = g.lottery_id
         WHERE g.id = :gid
@@ -271,15 +283,23 @@ def board(uses) -> Dict[str, Any]:
             "round": current + 1, "left_in_round": len(lowest)}
 
 
-def _price_for(game: dict, settings: dict) -> int:
-    """Fijo mientras alguien tenga una reserva vigente en el juego."""
+def _fixed_for(game: dict, settings: dict, key: str) -> int:
+    """
+    Valor por número ("price_per_number") o premio ("prize") del juego: quedan
+    fijos mientras alguien tenga una reserva vigente.
+    """
     taken = db.session.execute(text("""
         SELECT 1 FROM gold_tickets
         WHERE game_id = :gid AND status <> 'rejected' LIMIT 1
     """), {"gid": game["id"]}).first()
-    if taken and game["price_per_number"]:
-        return int(game["price_per_number"])
-    return int(settings["price_per_number"])
+    if taken and game[key]:
+        return int(game[key])
+    return int(settings[key])
+
+
+def _ready(settings: Optional[dict]) -> bool:
+    """Para jugar hacen falta los datos de pago y el premio."""
+    return bool(settings and settings.get("prize"))
 
 
 def _schedule(game: dict) -> Dict[str, str]:
@@ -306,7 +326,7 @@ def _ticket_json(row: dict) -> Dict[str, Any]:
 
 def player_state(user_id: int) -> Dict[str, Any]:
     settings = get_settings()
-    if not settings:
+    if not _ready(settings):
         return {"configured": False, "history": player_history(user_id)}
 
     _lock()
@@ -315,13 +335,14 @@ def player_state(user_id: int) -> Dict[str, Any]:
         SELECT * FROM gold_tickets
         WHERE game_id = :gid AND user_id = :uid ORDER BY id DESC LIMIT 1
     """, gid=game["id"], uid=user_id)
-    price = _price_for(game, settings)
+    price = _fixed_for(game, settings, "price_per_number")
     state = {
         "configured": True,
         "game": {"id": game["id"], **_schedule(game),
                  "accepting": not game["draw_passed"]},
         "price_per_number": price,
         "total": price * PICKS,
+        "prize": _fixed_for(game, settings, "prize"),
         "payment": payment_info(settings),
         "board": board(_uses(game["id"])),
         "ticket": _ticket_json(mine) if mine else None,
@@ -333,7 +354,7 @@ def player_state(user_id: int) -> Dict[str, Any]:
 
 def player_history(user_id: int) -> List[Dict[str, Any]]:
     rows = _all("""
-        SELECT t.*, g.winning_number,
+        SELECT t.*, g.winning_number, g.prize,
                COALESCE(l.name, g.lottery_name, '') AS lottery,
                g.scheduled_date, g.scheduled_time
         FROM gold_tickets t
@@ -348,13 +369,16 @@ def player_history(user_id: int) -> List[Dict[str, Any]]:
         item = _ticket_json(r)
         item.update(_schedule(r))
         item["winning_number"] = winning
+        item["prize"] = r["prize"]
         item["won"] = (winning is not None and r["status"] == "approved"
                        and winning in r["numbers"])
         items.append(item)
     return items
 
 
-def reserve(user_id: int, numbers: Any, expected_total: Any) -> Dict[str, Any]:
+def reserve(
+    user_id: int, numbers: Any, expected_total: Any, expected_prize: Any = None
+) -> Dict[str, Any]:
     if (not isinstance(numbers, list) or len(numbers) != PICKS
             or any(type(n) is not int or not 0 <= n < CAPACITY for n in numbers)
             or len(set(numbers)) != PICKS):
@@ -362,7 +386,7 @@ def reserve(user_id: int, numbers: Any, expected_total: Any) -> Dict[str, Any]:
 
     _lock()
     settings = get_settings()
-    if not settings:
+    if not _ready(settings):
         raise GoldError("NOT_CONFIGURED", "Gold todavía no está disponible.", 409)
     game = _game_row(_open_game_id())
     if game["draw_passed"]:
@@ -386,14 +410,15 @@ def reserve(user_id: int, numbers: Any, expected_total: Any) -> Dict[str, Any]:
         raise GoldError("UNAVAILABLE", "Tu selección debe incluir los números que faltan "
                         "para completar la vuelta.", 409)
 
-    price = _price_for(game, settings)
-    if expected_total != price * PICKS:
-        raise GoldError("PRICE_CHANGED", "El valor cambió. Revisa el total antes de "
-                        "reservar.", 409)
+    price = _fixed_for(game, settings, "price_per_number")
+    prize = _fixed_for(game, settings, "prize")
+    if expected_total != price * PICKS or expected_prize not in (None, prize):
+        raise GoldError("PRICE_CHANGED", "El valor o el premio cambió. Revísalo antes "
+                        "de reservar.", 409)
 
     db.session.execute(text(
-        "UPDATE gold_games SET price_per_number = :p WHERE id = :gid"
-    ), {"p": price, "gid": game["id"]})
+        "UPDATE gold_games SET price_per_number = :p, prize = :z WHERE id = :gid"
+    ), {"p": price, "z": prize, "gid": game["id"]})
     row = _one("""
         INSERT INTO gold_tickets (game_id, user_id, numbers, amount)
         VALUES (:gid, :uid, :numbers, :amount)
@@ -455,7 +480,7 @@ def admin_games() -> List[Dict[str, Any]]:
     rows = _all("""
         SELECT g.id, g.lottery_id, COALESCE(l.name, g.lottery_name, '') AS lottery,
                g.scheduled_date, g.scheduled_time, g.winning_number,
-               g.price_per_number,
+               g.price_per_number, g.prize,
                COUNT(t.id) FILTER (WHERE t.status = 'pending')  AS pending,
                COUNT(t.id) FILTER (WHERE t.status = 'approved') AS approved,
                COUNT(t.id) FILTER (WHERE t.status = 'rejected') AS rejected,
@@ -475,6 +500,7 @@ def admin_games() -> List[Dict[str, Any]]:
         "winning_number": r["winning_number"],
         "closed": r["winning_number"] is not None,
         "price_per_number": r["price_per_number"],
+        "prize": r["prize"],
         **{k: int(r[k]) for k in
            ("pending", "approved", "rejected", "collected", "to_collect", "winners")},
     } for r in rows]
@@ -482,7 +508,8 @@ def admin_games() -> List[Dict[str, Any]]:
 
 def admin_tickets(game_id: int) -> List[Dict[str, Any]]:
     rows = _all("""
-        SELECT t.*, u.name, u.phone, u.public_code, g.winning_number
+        SELECT t.*, u.name, u.public_code, g.winning_number,
+               CASE WHEN u.deleted_at IS NULL THEN u.phone END AS phone
         FROM gold_tickets t
         JOIN gold_games g ON g.id = t.game_id
         LEFT JOIN users u ON u.id = t.user_id
@@ -601,8 +628,12 @@ def set_winner(game_id: int, number: Any) -> Dict[str, Any]:
         WHERE game_id = :gid AND status = 'approved' AND :n = ANY(numbers)
     """), {"gid": game_id, "n": number}).scalars())
     others = [u for u in _holders(game_id, ("approved",)) if u not in winners]
-    pushes = _notify(winners, f"¡Ganaste el Gold #{game_id}!",
-                     f"¡Felicidades! Ganaste con el número {fmt(number)}.",
+    prize = db.session.execute(text(
+        "SELECT prize FROM gold_games WHERE id = :gid"), {"gid": game_id}).scalar()
+    won_text = f"¡Felicidades! Ganaste con el número {fmt(number)}."
+    if prize:
+        won_text += f" Premio: {money(prize)}. El organizador te informa cómo se paga."
+    pushes = _notify(winners, f"¡Ganaste el Gold #{game_id}!", won_text,
                      "gold_you_won", game_id)
     pushes += _notify(others, f"Resultado del Gold #{game_id}",
                       f"El número ganador es {fmt(number)}.", "gold_winner", game_id)

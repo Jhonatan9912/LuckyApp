@@ -196,7 +196,9 @@ def _brief_story(details) -> list:
             Paragraph(f"<b>#{game['id']}</b><br/>"
                       f"<font size='8'>{game_mode(game)}</font>", _TEXT),
             Paragraph(f"{_escape(game['status'])}<br/><font color='#6B7280' size='7.5'>"
-                      f"{_escape(_schedule(game))}</font>", _TEXT),
+                      f"{_escape(_schedule(game))}</font>"
+                      + (f"<br/><font size='8'>Premio {game['prize_text']}</font>"
+                         if game.get("prize_text") else ""), _TEXT),
             Paragraph(f"{thousands(len(d['players']))} jugad.<br/>"
                       f"<font color='#6B7280' size='7.5'>"
                       f"{thousands(game['reserved'])} números</font>", _TEXT),

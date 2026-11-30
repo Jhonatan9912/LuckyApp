@@ -1,14 +1,14 @@
 # app/services/admin/users_service.py
 from typing import Optional, Dict, Any
+from sqlalchemy.exc import IntegrityError, ProgrammingError
+from app.models.user import User
+from app.services.account.account_service import deactivate_user
 from sqlalchemy import text, bindparam, Integer, String
 from app.db.database import db
 
 class UserHasActiveGames(Exception):
-    """El usuario tiene juegos/balotas asociados; no se puede eliminar."""
-    def __init__(self, numbers_count: int, games_count: int):
-        super().__init__("user_has_active_games")
-        self.numbers_count = int(numbers_count or 0)
-        self.games_count = int(games_count or 0)
+    """Tiene algo en curso; el mensaje explica qué."""
+
 
 # Victorias del usuario: juegos con número ganador que coincide con uno de
 # los números que reservó (misma regla que count_user_wins / el historial).
@@ -171,10 +171,10 @@ def list_users(q: Optional[str] = None, page: int = 1, per_page: int = 50) -> Di
 
     # WHERE
     if not q_norm:
-        where_sql, params = "", {}
+        where_sql, params = "WHERE u.deleted_at IS NULL", {}
     else:
         where_sql, params = """
-          WHERE (u.name ILIKE :q_like
+          WHERE u.deleted_at IS NULL AND (u.name ILIKE :q_like
              OR  u.phone ILIKE :q_like
              OR  u.public_code ILIKE :q_like
              OR  r.role_name ILIKE :q_like)
@@ -234,35 +234,93 @@ def update_user_role(user_id: int, new_role_id: int) -> Dict[str, Any]:
         db.session.rollback()
         raise RuntimeError(f"Error al actualizar rol: {e}") from e
 
-def delete_user(user_id: int) -> bool:
+def _scalar_or(sql: str, uid: int, default=0):
+    """Consulta que tolera que la tabla no exista en este entorno."""
     try:
-        numbers_count = db.session.execute(
-            text("SELECT (SELECT COUNT(*) FROM game_numbers WHERE taken_by = :uid)"
-                 " + (SELECT COUNT(*) * 5 FROM gold_tickets WHERE user_id = :uid)")
-            .bindparams(bindparam("uid", type_=Integer)),
-            {"uid": user_id},
-        ).scalar() or 0
+        with db.session.begin_nested():
+            return db.session.execute(text(sql), {"uid": uid}).scalar() or default
+    except ProgrammingError:
+        return default
 
-        games_count = db.session.execute(
-            text("SELECT COUNT(*) FROM games WHERE user_id = :uid")
-            .bindparams(bindparam("uid", type_=Integer)),
-            {"uid": user_id},
-        ).scalar() or 0
 
-        if numbers_count > 0 or games_count > 0:
-            raise UserHasActiveGames(numbers_count, games_count)
+def _delete_blockers(uid: int) -> list[str]:
+    """Lo único que impide eliminar: juegos sin ganador y dinero por pagar."""
+    reasons = []
+    games = db.session.execute(text("""
+        SELECT DISTINCT g.id, COALESCE(g.digits, 3) AS digits
+        FROM games g
+        JOIN game_numbers gn ON gn.game_id = g.id
+        WHERE gn.taken_by = :uid AND g.winning_number IS NULL
+        ORDER BY g.id
+    """), {"uid": uid}).fetchall()
+    names = [f"Juego #{g} ({'quinta' if d == 5 else f'{d} cifras'})" for g, d in games]
 
-        row = db.session.execute(
-            text("DELETE FROM users WHERE id = :uid RETURNING id")
-            .bindparams(bindparam("uid", type_=Integer)),
-            {"uid": user_id},
-        ).first()
+    gold = db.session.execute(text("""
+        SELECT DISTINCT g.id FROM gold_tickets t
+        JOIN gold_games g ON g.id = t.game_id
+        WHERE t.user_id = :uid AND t.status <> 'rejected'
+          AND g.winning_number IS NULL
+        ORDER BY g.id
+    """), {"uid": uid}).scalars().all()
+    names += [f"Gold #{g}" for g in gold]
 
-        if row is None:
-            db.session.rollback()
+    if names:
+        reasons.append("tiene números en juegos que aún no tienen ganador: "
+                       + ", ".join(names))
+    if _scalar_or("""
+        SELECT 1 FROM referral_commissions
+        WHERE referrer_user_id = :uid
+          AND status IN ('available', 'requested', 'pending', 'grace', 'hold',
+                         'approved', 'accrued')
+        LIMIT 1
+    """, uid):
+        reasons.append("tiene comisiones de referidos por pagar")
+    return reasons
+
+
+def _has_history(uid: int) -> bool:
+    """Registros que hay que conservar: juegos, referidos o pagos."""
+    queries = (
+        "SELECT 1 FROM game_numbers WHERE taken_by = :uid LIMIT 1",
+        "SELECT 1 FROM games WHERE user_id = :uid LIMIT 1",
+        "SELECT 1 FROM gold_tickets WHERE user_id = :uid LIMIT 1",
+        "SELECT 1 FROM referrals WHERE referrer_user_id = :uid "
+        "OR referred_user_id = :uid LIMIT 1",
+        "SELECT 1 FROM referral_commissions WHERE referrer_user_id = :uid LIMIT 1",
+        "SELECT 1 FROM payout_requests WHERE user_id = :uid LIMIT 1",
+    )
+    return any(_scalar_or(q, uid) for q in queries)
+
+
+def delete_user(user_id: int) -> bool:
+    """
+    Elimina un usuario. Sin historial se borra por completo; con historial se
+    retira: desaparece y no puede entrar, pero los juegos cerrados conservan su
+    nombre, código y números.
+    """
+    try:
+        uid = int(user_id)
+        user = db.session.get(User, uid)
+        if user is None or user.deleted_at is not None:
             return False
 
-        db.session.commit()
+        reasons = _delete_blockers(uid)
+        if reasons:
+            raise UserHasActiveGames(
+                f"No se puede eliminar a {user.name} porque "
+                + " y ".join(reasons) + ".")
+
+        if not _has_history(uid):
+            try:
+                with db.session.begin_nested():
+                    db.session.execute(
+                        text("DELETE FROM users WHERE id = :uid"), {"uid": uid})
+                db.session.commit()
+                return True
+            except IntegrityError:
+                user = db.session.get(User, uid)  # otro registro lo referencia
+
+        deactivate_user(user, keep_identity=True)
         return True
     except UserHasActiveGames:
         db.session.rollback()
