@@ -508,7 +508,8 @@ def admin_games() -> List[Dict[str, Any]]:
 
 def admin_tickets(game_id: int) -> List[Dict[str, Any]]:
     rows = _all("""
-        SELECT t.*, u.name, u.phone, u.public_code, g.winning_number
+        SELECT t.*, u.name, u.public_code, g.winning_number,
+               CASE WHEN u.deleted_at IS NULL THEN u.phone END AS phone
         FROM gold_tickets t
         JOIN gold_games g ON g.id = t.game_id
         LEFT JOIN users u ON u.id = t.user_id

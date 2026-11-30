@@ -167,7 +167,7 @@ def link_referral_on_signup(referral_code: str | None, new_user_id: int) -> None
         WITH referrer AS (
           SELECT id AS referrer_id
           FROM users
-          WHERE public_code = :code
+          WHERE public_code = :code AND deleted_at IS NULL
           LIMIT 1
         )
         INSERT INTO referrals (

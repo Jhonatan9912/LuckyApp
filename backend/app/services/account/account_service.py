@@ -96,6 +96,48 @@ def _has_open_gold_ticket(user_id: int) -> bool:
         return False
 
 
+def deactivate_user(user: User, keep_identity: bool) -> None:
+    """
+    Deja la cuenta inservible y borra sus datos de contacto. Sus juegos no se
+    tocan. Con keep_identity se conservan el nombre y el código, para que los
+    reportes de juegos cerrados sigan diciendo quién tenía cada número.
+
+    Los campos son UNIQUE/NOT NULL: se reemplazan por marcadores únicos que no
+    identifican a nadie, y así el celular, correo y cédula quedan libres.
+    """
+    uid = int(user.id)
+    marker = f"DEL-{uid}"
+    if not keep_identity:
+        user.name = "Usuario eliminado"
+        user.public_code = f"DEL{uid}"[:20]
+    user.identification_number = marker[:20]
+    user.phone = marker[:20]
+    user.email = f"deleted+{uid}@deleted.invalid"[:255]
+    user.birthdate = datetime(1900, 1, 1).date()
+    user.country_code = None
+    # Contraseña inservible: hash aleatorio imposible de adivinar o reutilizar.
+    user.password_hash = generate_password_hash(
+        f"deleted::{uid}::{datetime.utcnow().timestamp()}")
+    user.deleted_at = datetime.utcnow()
+
+    # Datos técnicos vinculados (no fiscales). Un fallo aquí no anula lo demás
+    for table in ("device_tokens", "reset_tokens"):
+        try:
+            with db.session.begin_nested():
+                db.session.execute(
+                    text(f"DELETE FROM {table} WHERE user_id = :uid"), {"uid": uid})
+        except Exception:
+            log.exception("%s cleanup failed uid=%s", table, uid)
+
+    db.session.commit()
+
+    # Cierra TODAS las sesiones del usuario (su token deja de servir)
+    try:
+        revoke_all_sessions(uid)
+    except Exception:
+        log.exception("revoke_all_sessions failed uid=%s", uid)
+
+
 def delete_account(user_id: int, password: str) -> dict:
     """
     Elimina (anonimiza) la cuenta del usuario autenticado.
@@ -131,38 +173,9 @@ def delete_account(user_id: int, password: str) -> dict:
             "antes de eliminar tu cuenta.",
         )
 
-    # 3) Anonimización de datos personales. Los campos son UNIQUE/NOT NULL, así
-    #    que se reemplazan por marcadores únicos que no identifican a nadie.
+    # 3) Anonimización de datos personales y cierre de sesiones
     uid = int(user_id)
-    marker = f"DEL-{uid}"
-    user.name = "Usuario eliminado"
-    user.identification_number = marker[:20]
-    user.phone = marker[:20]
-    user.email = f"deleted+{uid}@deleted.invalid"[:255]
-    user.public_code = f"DEL{uid}"[:20]
-    user.birthdate = datetime(1900, 1, 1).date()
-    user.country_code = None
-    # Contraseña inservible: hash aleatorio imposible de adivinar o reutilizar.
-    user.password_hash = generate_password_hash(f"deleted::{uid}::{datetime.utcnow().timestamp()}")
-    user.deleted_at = datetime.utcnow()
-
-    # 4) Limpieza de datos técnicos vinculados (no fiscales)
-    try:
-        db.session.execute(text("DELETE FROM device_tokens WHERE user_id = :uid"), {"uid": uid})
-    except Exception:
-        log.exception("device_tokens cleanup failed uid=%s", uid)
-    try:
-        db.session.execute(text("DELETE FROM reset_tokens WHERE user_id = :uid"), {"uid": uid})
-    except Exception:
-        log.exception("reset_tokens cleanup failed uid=%s", uid)
-
-    db.session.commit()
-
-    # 5) Cierra TODAS las sesiones del usuario (su token deja de servir)
-    try:
-        revoke_all_sessions(uid)
-    except Exception:
-        log.exception("revoke_all_sessions failed uid=%s", uid)
+    deactivate_user(user, keep_identity=False)
 
     log.info("account_deleted uid=%s", uid)
     return {"ok": True, "message": "Tu cuenta y tus datos personales fueron eliminados."}

@@ -183,9 +183,12 @@ Future<String?> _pickPlanDialog(BuildContext context, UserRow u) async {
   Future<void> _confirmDelete(UserRow u) async {
     final ok = await custom.AppDialogs.confirm(
       context: context,
-      title: 'Eliminar usuario',
+      title: '¿Eliminar a ${u.name}?',
       message:
-          '¿Deseas eliminar a "${u.name}"? Esta acción no se puede deshacer.',
+          'Desaparecerá de la lista y no podrá volver a entrar. Sus juegos '
+          'cerrados se conservan en los reportes con su nombre, sin celular. '
+          'Si ganó y aún no le has pagado, guarda antes su celular. No se '
+          'puede deshacer.',
       okText: 'Sí, eliminar',
       cancelText: 'Cancelar',
       destructive: true,

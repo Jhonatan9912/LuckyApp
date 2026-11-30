@@ -83,7 +83,7 @@ def list_gold_report_games(
 def _gold_players(conn, game: Dict[str, Any]) -> List[Dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT t.user_id, COALESCE(u.name, ''), COALESCE(u.phone, ''),
+            SELECT t.user_id, COALESCE(u.name, ''), CASE WHEN u.deleted_at IS NULL THEN COALESCE(u.phone, '') ELSE '' END,
                    COALESCE(u.public_code, ''), t.numbers, t.created_at,
                    t.status, t.amount, t.reviewed_at
             FROM public.gold_tickets t

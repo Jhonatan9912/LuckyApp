@@ -4,7 +4,7 @@ from app.db.database import db
 
 
 def get_lottery_dashboard_summary():
-    total_users = db.session.execute(text("SELECT COUNT(*) FROM users")).scalar() or 0
+    total_users = db.session.execute(text("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL")).scalar() or 0
 
     # Juegos activos (state_id=1)
     try:
@@ -39,6 +39,7 @@ def get_lottery_dashboard_summary():
     latest_users = db.session.execute(text("""
         SELECT id, name, phone, public_code, role_id
         FROM users
+        WHERE deleted_at IS NULL
         ORDER BY id DESC
         LIMIT 5
     """)).mappings().all()

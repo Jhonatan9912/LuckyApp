@@ -178,15 +178,8 @@ def admin_users_delete(user_id: int):
         return jsonify({"ok": True, "deleted_id": user_id})
 
     except UserHasActiveGames as e:
-        # 409: conflicto lógico de negocio (tiene juegos/balotas asociados)
-        return jsonify({
-            "ok": False,
-            "error": "El usuario tiene juegos o balotas asociados y no puede eliminarse.",
-            "details": {
-                "game_numbers": e.numbers_count,
-                "games": e.games_count,
-            }
-        }), 409
+        # 409: tiene un juego en curso o dinero por pagar
+        return jsonify({"ok": False, "error": str(e)}), 409
 
     except Exception:
         return jsonify({"ok": False, "error": "Error interno al eliminar"}), 500
