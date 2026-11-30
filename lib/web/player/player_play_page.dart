@@ -60,7 +60,7 @@ class PlayerPlayPage extends StatelessWidget {
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ModeBar(
+        PlayerModeBar(
           digits: digits,
           maxDigits: maxDigits,
           disabled: ctrl.animating || ctrl.reserving,
@@ -138,13 +138,18 @@ class PlayerPlayPage extends StatelessWidget {
 
 // ───────────────────────── Modalidad ─────────────────────────
 
-class _ModeBar extends StatelessWidget {
+/// Selector de modalidad: lo comparten los juegos de cifras y Gold.
+class PlayerModeBar extends StatelessWidget {
+  /// Valor del selector para Gold.
+  static const gold = 0;
+
   final int digits;
   final int maxDigits;
   final bool disabled;
   final ValueChanged<int> onChanged;
 
-  const _ModeBar({
+  const PlayerModeBar({
+    super.key,
     required this.digits,
     required this.maxDigits,
     required this.disabled,
@@ -158,6 +163,7 @@ class _ModeBar extends StatelessWidget {
       (3, '3 cifras'),
       (4, '4 cifras'),
       (5, 'Quinta'),
+      (gold, 'Gold'),
     ];
     return Wrap(
       spacing: 16,
@@ -175,7 +181,7 @@ class _ModeBar extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              'Elige con cuántas cifras quieres jugar.',
+              'Elige a qué quieres jugar.',
               style: WebPalette.body(13.5),
             ),
           ],

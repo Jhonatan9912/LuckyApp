@@ -310,7 +310,7 @@ return AnimatedBuilder(
           onBellTap: _openNotifications,
         ),
 
-        floatingActionButton: isPro
+        floatingActionButton: isPro || _gold
             ? null
             : FloatingActionButton.extended(
                 onPressed: () => Navigator.pushNamed(context, '/pro'),
@@ -364,10 +364,13 @@ if (isPro) ...[
 ],
 
 
+if (_gold)
+  Expanded(child: _goldBody(uiDigits, maxDigits)),
+
 // ❌ QUITA este wrapper:
 // Transform.translate(offset: const Offset(0, -20), child: Column(...))
 
-Column(
+if (!_gold) Column(
   children: [
     if (_tabIndex == 0)
       Padding(
@@ -377,8 +380,7 @@ Column(
             digits: uiDigits,
             maxDigits: maxDigits,
             disabled: _ctrl.animating || _ctrl.reserving,
-            onChanged: (d) =>
-                d == _GameModeSelector.gold ? _openGold() : _onDigitsChanged(d),
+            onChanged: _onModeSelected,
           ),
         ),
       ),
@@ -429,7 +431,9 @@ Transform.translate(
 ),
 
 
-                    if (_tabIndex == 0) ...[
+                    if (_gold)
+                      const SizedBox.shrink()
+                    else if (_tabIndex == 0) ...[
                       SizedBox(height: gapGameTop),
                       Expanded(
                         child: LayoutBuilder(
@@ -512,12 +516,14 @@ Transform.translate(
                           ),
                         );
                       },
-                      child: _buildBottomButtons(),
+                      child: _gold
+                          ? const SizedBox.shrink()
+                          : _buildBottomButtons(),
                     ),
                   ),
                 ),
 
-                if (_tabIndex == 0)
+                if (_tabIndex == 0 && !_gold)
                   Positioned(
                     right: 16,
                     bottom: _contentBottomSafe,
@@ -825,17 +831,58 @@ if (digits == 5) {
     }
   }
 
-  /// Gold tiene su propia pantalla: se escogen los números a mano.
-  Future<void> _openGold() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Gold')),
-          body: const SafeArea(child: GoldPlayView()),
+  /// Gold se elige en el mismo selector y se juega en esta misma pantalla.
+  bool _gold = false;
+
+  void _onModeSelected(int mode) {
+    if (mode == _GameModeSelector.gold) {
+      setState(() => _gold = true);
+      return;
+    }
+    setState(() => _gold = false);
+    _onDigitsChanged(mode);
+  }
+
+  /// Selector, pestañas y contenido cuando está elegido Gold.
+  Widget _goldBody(int uiDigits, int maxDigits) {
+    final header = Column(
+      children: [
+        Center(
+          child: _GameModeSelector(
+            digits: _GameModeSelector.gold,
+            maxDigits: maxDigits,
+            disabled: false,
+            onChanged: _onModeSelected,
+          ),
         ),
-      ),
+        const SizedBox(height: 10),
+        tabs.SelectionTabs(
+          index: _tabIndex,
+          historyUnlocked: true, // el historial de Gold no necesita plan
+          onHistoryLocked: _openSubscriptionSheet,
+          onChanged: (i) async {
+            setState(() => _tabIndex = i);
+            if (i == 2) await context.read<ReferralProvider>().load();
+          },
+        ),
+      ],
     );
-    if (mounted) await _ctrl.loadWins();
+    if (_tabIndex == 2) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: header,
+          ),
+          const Expanded(child: ReferralsTab()),
+        ],
+      );
+    }
+    return GoldPlayView(
+      key: ValueKey('gold-$_tabIndex'),
+      header: header,
+      historyOnly: _tabIndex == 1,
+    );
   }
 
   Future<void> _openSubscriptionSheet() async {
@@ -1159,7 +1206,7 @@ class _GameModeSelector extends StatelessWidget {
   final bool disabled;
   final ValueChanged<int> onChanged;
 
-  /// Valor del menú que abre el juego Gold.
+  /// Valor del menú para Gold.
   static const gold = 0;
 
   const _GameModeSelector({
@@ -1174,7 +1221,7 @@ class _GameModeSelector extends StatelessWidget {
     3 => '3 Cifras',
     4 => '4 Cifras',
     5 => 'Quinta',
-    gold => '⭐ Gold',
+    gold => 'Gold',
     _ => '$d Cifras',
   };
 

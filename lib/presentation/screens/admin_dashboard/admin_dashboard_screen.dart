@@ -13,7 +13,6 @@ import 'widgets/players_bottom_sheet.dart';
 import 'widgets/referrals_bottom_sheet.dart';
 import 'widgets/games_report.dart';
 import 'widgets/report_delivery.dart';
-import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
@@ -385,28 +384,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           onGamesTap: _openGamesSheet,
                           onPlayersTap: _openPlayersSheet,
                           onReferralsTap: _openReferralsSheet,
-                        ),
-                        const SizedBox(height: 12),
-                        Card(
-                          child: ListTile(
-                            leading: const Icon(Icons.stars_rounded),
-                            title: const Text(
-                              'Gold',
-                              style: TextStyle(fontWeight: FontWeight.w800),
-                            ),
-                            subtitle: const Text(
-                              'Jugadores, pagos, sorteo y cuenta de pago',
-                            ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => Scaffold(
-                                  appBar: AppBar(title: const Text('Gold')),
-                                  body: const SafeArea(child: GoldAdminView()),
-                                ),
-                              ),
-                            ),
-                          ),
                         ),
                         const SizedBox(height: 24),
                       ],

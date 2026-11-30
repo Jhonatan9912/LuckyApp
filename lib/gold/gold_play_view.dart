@@ -10,7 +10,17 @@ import 'gold_widgets.dart';
 
 class GoldPlayView extends StatefulWidget {
   final GoldApi? api;
-  const GoldPlayView({super.key, this.api});
+
+  /// Selector de modalidad (y pestañas en la app): Gold se juega en la misma
+  /// pantalla que los demás juegos.
+  final Widget? header;
+  final bool historyOnly;
+  const GoldPlayView({
+    super.key,
+    this.api,
+    this.header,
+    this.historyOnly = false,
+  });
 
   @override
   State<GoldPlayView> createState() => _GoldPlayViewState();
@@ -88,8 +98,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
 
     final ok = await _paymentDialog(
       title: '¿Reservar estos números?',
-      note:
-          '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
+      note: '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
       payment: payment,
       total: total,
       prize: prize,
@@ -176,7 +185,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
   Widget build(BuildContext context) {
     final state = _state;
     if (state == null) {
-      return Center(
+      final waiting = Center(
         child: _error == null
             ? const CircularProgressIndicator()
             : Padding(
@@ -194,6 +203,16 @@ class _GoldPlayViewState extends State<GoldPlayView> {
                 ),
               ),
       );
+      // Mientras carga se puede seguir cambiando de modalidad
+      final header = widget.header;
+      return header == null
+          ? waiting
+          : Column(
+              children: [
+                Padding(padding: const EdgeInsets.all(16), child: header),
+                Expanded(child: waiting),
+              ],
+            );
     }
 
     return Column(
@@ -209,7 +228,16 @@ class _GoldPlayViewState extends State<GoldPlayView> {
                     constraints: const BoxConstraints(maxWidth: 760),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _content(context, state),
+                      children: [
+                        if (widget.header != null) ...[
+                          widget.header!,
+                          const SizedBox(height: 16),
+                        ],
+                        if (widget.historyOnly)
+                          ..._historyContent(context, state)
+                        else
+                          ..._content(context, state),
+                      ],
                     ),
                   ),
                 ),
@@ -217,9 +245,29 @@ class _GoldPlayViewState extends State<GoldPlayView> {
             ),
           ),
         ),
-        if (_canChoose) _reserveBar(context, state),
+        if (_canChoose && !widget.historyOnly) _reserveBar(context, state),
       ],
     );
+  }
+
+  List<Widget> _historyContent(
+    BuildContext context,
+    Map<String, dynamic> state,
+  ) {
+    final items = [
+      for (final h in state['history'] as List? ?? const [])
+        h as Map<String, dynamic>,
+    ];
+    return items.isEmpty
+        ? const [
+            GoldBox(
+              child: Text(
+                'Todavía no has jugado Gold.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ]
+        : _history(context, items);
   }
 
   List<Widget> _content(BuildContext context, Map<String, dynamic> state) {
@@ -424,7 +472,8 @@ class _GoldPlayViewState extends State<GoldPlayView> {
                 const SizedBox(height: 6),
                 Text(goldNumbers(h['numbers'] as List)),
                 Text(goldSchedule(h)),
-                if (h['prize'] != null) Text('Premio: ${goldMoney(h['prize'])}'),
+                if (h['prize'] != null)
+                  Text('Premio: ${goldMoney(h['prize'])}'),
                 Text(
                   h['winning_number'] == null
                       ? 'Sin resultado todavía'

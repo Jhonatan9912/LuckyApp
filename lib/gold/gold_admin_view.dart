@@ -1,5 +1,5 @@
-// Administración de Gold: jugadores y pagos, juegos y sorteo, y los datos de
-// pago. La usan el panel web y el tablero admin de la app.
+// Administración de Gold dentro de las pantallas "Jugadores" y "Juegos" del
+// panel web y del tablero admin de la app, junto a las demás modalidades.
 import 'package:flutter/material.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
@@ -12,15 +12,28 @@ import 'gold_widgets.dart';
 enum _Tab {
   players('Jugadores'),
   games('Juegos'),
-  payment('Pago y valor');
+  payment('Premio, valor y pago');
 
   final String label;
   const _Tab(this.label);
 }
 
+enum GoldSection { players, games }
+
 class GoldAdminView extends StatefulWidget {
   final GoldApi? api;
-  const GoldAdminView({super.key, this.api});
+  final GoldSection section;
+
+  /// true cuando la pantalla que la contiene ya se desplaza (panel web).
+  final bool embedded;
+  final ScrollController? scrollController;
+  const GoldAdminView({
+    super.key,
+    required this.section,
+    this.api,
+    this.embedded = false,
+    this.scrollController,
+  });
 
   @override
   State<GoldAdminView> createState() => _GoldAdminViewState();
@@ -28,7 +41,12 @@ class GoldAdminView extends StatefulWidget {
 
 class _GoldAdminViewState extends State<GoldAdminView> {
   late final GoldApi _api = widget.api ?? GoldApi();
-  _Tab _tab = _Tab.players;
+  late _Tab _tab = widget.section == GoldSection.players
+      ? _Tab.players
+      : _Tab.games;
+  List<_Tab> get _tabs => widget.section == GoldSection.players
+      ? const [_Tab.players]
+      : const [_Tab.games, _Tab.payment];
   List<Map<String, dynamic>>? _games;
   List<Map<String, dynamic>> _tickets = const [];
   Map<String, dynamic>? _settings;
@@ -57,7 +75,11 @@ class _GoldAdminViewState extends State<GoldAdminView> {
       if (!mounted) return;
       setState(() {
         // Sin datos de pago, lo primero es configurarlos
-        if (_games == null && settings == null) _tab = _Tab.payment;
+        if (_games == null &&
+            settings == null &&
+            widget.section == GoldSection.games) {
+          _tab = _Tab.payment;
+        }
         _games = games;
         _settings = settings;
         _gameId = gameId;
@@ -242,67 +264,68 @@ class _GoldAdminViewState extends State<GoldAdminView> {
       );
     }
 
+    final content = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 860),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_tabs.length > 1)
+                  for (final tab in _tabs)
+                    ChoiceChip(
+                      label: Text(tab.label),
+                      selected: _tab == tab,
+                      onSelected: (_) => setState(() => _tab = tab),
+                    ),
+                IconButton(
+                  tooltip: 'Actualizar',
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: _load,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_settings == null && _tab != _Tab.payment) ...[
+              const GoldBox(
+                tint: goldOrange,
+                child: Text(
+                  'Gold aún no está disponible para los jugadores. Configura '
+                  'el premio, el valor y los datos de pago en Juegos → Gold.',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_error != null) Text(_error!),
+            ...switch (_tab) {
+              _Tab.players => _playersTab(games),
+              _Tab.games => _gamesTab(games),
+              _Tab.payment => [
+                _PaymentForm(
+                  key: ValueKey('${_settings?.values.join('|')}'),
+                  settings: _settings,
+                  busy: _busy,
+                  onSave: (values) =>
+                      _run(() => _api.saveSettings(values), 'Datos guardados'),
+                ),
+              ],
+            },
+          ],
+        ),
+      ),
+    );
+
+    if (widget.embedded) return content;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        controller: widget.scrollController,
         padding: const EdgeInsets.all(16),
-        children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 860),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final tab in _Tab.values)
-                        ChoiceChip(
-                          label: Text(tab.label),
-                          selected: _tab == tab,
-                          onSelected: (_) => setState(() => _tab = tab),
-                        ),
-                      IconButton(
-                        tooltip: 'Actualizar',
-                        icon: const Icon(Icons.refresh_rounded),
-                        onPressed: _load,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (_settings == null && _tab != _Tab.payment) ...[
-                    const GoldBox(
-                      tint: goldOrange,
-                      child: Text(
-                        'Gold aún no está disponible para los jugadores. '
-                        'Configura el premio, el valor y los datos de pago.',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_error != null) Text(_error!),
-                  ...switch (_tab) {
-                    _Tab.players => _playersTab(games),
-                    _Tab.games => _gamesTab(games),
-                    _Tab.payment => [
-                      _PaymentForm(
-                        key: ValueKey('${_settings?.values.join('|')}'),
-                        settings: _settings,
-                        busy: _busy,
-                        onSave: (values) => _run(
-                          () => _api.saveSettings(values),
-                          'Datos guardados',
-                        ),
-                      ),
-                    ],
-                  },
-                ],
-              ),
-            ),
-          ),
-        ],
+        children: [content],
       ),
     );
   }
@@ -491,18 +514,6 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                   spacing: 10,
                   runSpacing: 8,
                   children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.people_alt_outlined),
-                      label: const Text('Ver jugadores'),
-                      onPressed: () {
-                        setState(() {
-                          _tab = _Tab.players;
-                          _gameId = g['id'] as int;
-                          _tickets = const [];
-                        });
-                        _load();
-                      },
-                    ),
                     if (g['closed'] != true) ...[
                       OutlinedButton.icon(
                         icon: const Icon(Icons.event_available_rounded),
@@ -696,8 +707,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                 onPressed: () async {
                   final picked = await showTimePicker(
                     context: context,
-                    initialTime:
-                        _time ?? const TimeOfDay(hour: 21, minute: 0),
+                    initialTime: _time ?? const TimeOfDay(hour: 21, minute: 0),
                   );
                   if (picked != null) setState(() => _time = picked);
                 },
@@ -900,9 +910,8 @@ class _PaymentFormState extends State<_PaymentForm> {
                 prefixText: '\$ ',
                 hintText: '300000',
               ),
-              validator: (_) => _prizeValue == null
-                  ? 'Escribe el premio, sin puntos'
-                  : null,
+              validator: (_) =>
+                  _prizeValue == null ? 'Escribe el premio, sin puntos' : null,
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 6),

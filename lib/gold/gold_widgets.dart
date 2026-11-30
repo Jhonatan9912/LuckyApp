@@ -31,9 +31,7 @@ class GoldBox extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         color: tint?.withValues(alpha: 0.12) ?? theme.colorScheme.surface,
-        border: Border.all(
-          color: (tint ?? goldAccent).withValues(alpha: 0.45),
-        ),
+        border: Border.all(color: (tint ?? goldAccent).withValues(alpha: 0.45)),
       ),
       child: child,
     );
@@ -238,9 +236,9 @@ class GoldPaymentCard extends StatelessWidget {
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: number));
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showAppSnackBar(
-                    const SnackBar(content: Text('Copiado')),
-                  );
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showAppSnackBar(const SnackBar(content: Text('Copiado')));
                 },
               ),
             ],

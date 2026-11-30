@@ -1,3 +1,4 @@
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:base_app/core/ui/dialogs.dart' as custom;
@@ -37,6 +38,7 @@ class GamesBottomSheet extends StatefulWidget {
 }
 
 class _GamesBottomSheetState extends State<GamesBottomSheet> {
+  int? _mode; // filtro de modalidad; 0 = Gold
   List<GameRow> _all = [];
   String _q = '';
   bool _loading = true;
@@ -470,9 +472,12 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _q.isEmpty
+    final byMode = _mode == null
         ? _all
-        : _all.where((g) {
+        : _all.where((g) => g.digits == _mode).toList();
+    final filtered = _q.isEmpty
+        ? byMode
+        : byMode.where((g) {
             final q = _q.toLowerCase();
             return g.lotteryName.toLowerCase().contains(q) ||
                 '${g.id}'.contains(q) ||
@@ -506,7 +511,9 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
               child: Row(
                 children: [
                   Text(
-                    'Juegos (${widget.countLoader != null ? _dbTotal : filtered.length})',
+                    _mode == 0
+                        ? 'Juegos Gold'
+                        : 'Juegos (${_mode == null && widget.countLoader != null ? _dbTotal : filtered.length})',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const Spacer(),
@@ -518,6 +525,38 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                 ],
               ),
             ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  for (final (value, label) in const [
+                    (null, 'Todos'),
+                    (2, '2 cifras'),
+                    (3, '3 cifras'),
+                    (4, '4 cifras'),
+                    (5, 'Quinta'),
+                    (0, 'Gold'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(label),
+                        selected: _mode == value,
+                        onSelected: (_) => setState(() => _mode = value),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_mode == 0)
+              Expanded(
+                child: GoldAdminView(
+                  section: GoldSection.games,
+                  scrollController: controller,
+                ),
+              )
+            else ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
@@ -752,6 +791,7 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                           },
                         ),
             ),
+            ],
           ],
         ),
       ),

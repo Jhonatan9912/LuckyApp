@@ -34,7 +34,7 @@ import 'player_plan_page.dart';
 import 'player_play_page.dart';
 import 'player_referrals_page.dart';
 
-enum _Section { play, gold, history, referrals, plan, help }
+enum _Section { play, history, referrals, plan, help }
 
 class WebPlayerDashboard extends StatefulWidget {
   const WebPlayerDashboard({super.key});
@@ -366,6 +366,18 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
 
   // ───────────────────────── UI ─────────────────────────
 
+  /// Gold se elige en el mismo selector que las demás modalidades.
+  bool _gold = false;
+
+  void _onModeChanged(int mode) {
+    if (mode == PlayerModeBar.gold) {
+      setState(() => _gold = true);
+      return;
+    }
+    setState(() => _gold = false);
+    _onDigitsChanged(mode);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -379,9 +391,10 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
         final (title, subtitle) = switch (_section) {
           _Section.play => (
             'Jugar',
-            'Genera tus números y resérvalos para el próximo sorteo',
+            _gold
+                ? 'Gold: escoge tus 5 números y paga para jugar'
+                : 'Genera tus números y resérvalos para el próximo sorteo',
           ),
-          _Section.gold => ('Gold', 'Escoge tus 5 números y paga para jugar'),
           _Section.history => ('Historial', 'Tus juegos, resultados y premios'),
           _Section.referrals => (
             'Referidos',
@@ -392,11 +405,19 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
         };
 
         final body = switch (_section) {
+          _Section.play when _gold => GoldPlayView(
+            header: PlayerModeBar(
+              digits: PlayerModeBar.gold,
+              maxDigits: subs.maxDigits ?? 0,
+              disabled: false,
+              onChanged: _onModeChanged,
+            ),
+          ),
           _Section.play => PlayerPlayPage(
             ctrl: _ctrl,
             hydrating: _hydrating,
             currentGameClosed: _isCurrentGameClosed(),
-            onDigitsChanged: _onDigitsChanged,
+            onDigitsChanged: _onModeChanged,
             onPlay: _play,
             onReserve: _reserve,
             onRetry: () => _ctrl.retry(),
@@ -404,7 +425,6 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
             onOpenReferrals: () =>
                 setState(() => _section = _Section.referrals),
           ),
-          _Section.gold => const GoldPlayView(),
           _Section.history => PlayerHistoryPage(
             items: _ctrl.history,
             onRefresh: () => _ctrl.loadHistory(),
@@ -422,7 +442,6 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
         final shell = WebShellLayout(
           items: [
             const WebNavItem(Icons.casino_outlined, 'Jugar'),
-            const WebNavItem(Icons.stars_rounded, 'Gold'),
             const WebNavItem(Icons.history_rounded, 'Historial'),
             const WebNavItem(Icons.groups_2_outlined, 'Referidos'),
             const WebNavItem(Icons.workspace_premium_outlined, 'Mi plan'),

@@ -1,4 +1,5 @@
 // lib/web/admin/admin_games_page.dart
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +26,8 @@ class AdminGamesPage extends StatefulWidget {
 }
 
 class _AdminGamesPageState extends State<AdminGamesPage> {
+  int? _mode_; // filtro de modalidad
+  static const _gold = 0; // Gold tiene su propia lista, sorteo y pago
   final _search = TextEditingController();
   List<GameRow> _all = [];
   int _dbTotal = 0;
@@ -417,34 +420,36 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
 
     return WebPage(
       children: [
-        ResponsiveGrid(
-          minItemWidth: 200,
-          children: [
-            StatTile(
-              label: 'Juegos en total',
-              value: '$_dbTotal',
-              icon: Icons.casino_outlined,
-            ),
-            StatTile(
-              label: 'Programados',
-              value: '$scheduled',
-              icon: Icons.event_available_rounded,
-              color: WebPalette.goldLight,
-            ),
-            StatTile(
-              label: 'Finalizados',
-              value: '$finished',
-              icon: Icons.flag_outlined,
-              color: WebPalette.emerald,
-            ),
-            StatTile(
-              label: 'Participaciones',
-              value: '$players',
-              icon: Icons.groups_outlined,
-              color: WebPalette.violet,
-            ),
-          ],
-        ),
+        // Los totales de arriba son de los juegos de cifras
+        if (_mode_ != _gold)
+          ResponsiveGrid(
+            minItemWidth: 200,
+            children: [
+              StatTile(
+                label: 'Juegos en total',
+                value: '$_dbTotal',
+                icon: Icons.casino_outlined,
+              ),
+              StatTile(
+                label: 'Programados',
+                value: '$scheduled',
+                icon: Icons.event_available_rounded,
+                color: WebPalette.goldLight,
+              ),
+              StatTile(
+                label: 'Finalizados',
+                value: '$finished',
+                icon: Icons.flag_outlined,
+                color: WebPalette.emerald,
+              ),
+              StatTile(
+                label: 'Participaciones',
+                value: '$players',
+                icon: Icons.groups_outlined,
+                color: WebPalette.violet,
+              ),
+            ],
+          ),
         const SizedBox(height: 22),
         WebPanel(
           title: 'Juegos',
@@ -461,108 +466,128 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TableToolbar(
-                search: _search,
-                hint: 'Buscar por #, lotería, fecha o ganador',
-                onSearch: (_) => setState(() {}),
-                filters: [
-                  WebSegmented<_GameFilter>(
-                    options: const [
-                      (_GameFilter.all, 'Todos'),
-                      (_GameFilter.pending, 'Sin programar'),
-                      (_GameFilter.scheduled, 'Programados'),
-                      (_GameFilter.finished, 'Finalizados'),
-                    ],
-                    value: _filter,
-                    onChanged: (v) => setState(() => _filter = v),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: WebSegmented<int?>(
+                  options: const [
+                    (null, 'Todas'),
+                    (2, '2 cifras'),
+                    (3, '3 cifras'),
+                    (4, '4 cifras'),
+                    (5, 'Quinta'),
+                    (_gold, 'Gold'),
+                  ],
+                  value: _mode_,
+                  onChanged: (v) => setState(() => _mode_ = v),
+                ),
               ),
-              const SizedBox(height: 18),
-              if (_loading)
-                const TableSkeleton()
-              else if (_error != null)
-                EmptyState(
-                  icon: Icons.error_outline_rounded,
-                  title: 'No se pudo cargar',
-                  message: _error,
-                )
-              else if (rows.isEmpty)
-                const EmptyState(
-                  icon: Icons.search_off_rounded,
-                  title: 'Sin juegos para mostrar',
-                )
-              else
-                WebTable<GameRow>(
-                  rows: rows,
-                  onRowTap: _edit,
-                  mobileTitle: (g) => Text(
-                    'Juego #${g.id}',
-                    style: WebPalette.display(15, weight: FontWeight.w700),
-                  ),
-                  trailing: (g) => RowActions(
-                    busy: _busyId == g.id,
-                    actions: [
-                      RowAction(
-                        Icons.edit_calendar_outlined,
-                        'Programar / editar',
-                        () => _edit(g),
-                        enabled: !_isLocked(g),
-                      ),
-                      RowAction(
-                        Icons.delete_outline_rounded,
-                        'Eliminar',
-                        () => _delete(g),
-                        danger: true,
-                      ),
-                    ],
-                  ),
-                  columns: [
-                    WebColumn(
-                      'Juego',
-                      (g) => CellText('#${g.id}', strong: true),
-                      flex: 1,
+              const SizedBox(height: 12),
+              if (_mode_ == _gold)
+                const GoldAdminView(section: GoldSection.games, embedded: true)
+              else ...[
+                TableToolbar(
+                  search: _search,
+                  hint: 'Buscar por #, lotería, fecha o ganador',
+                  onSearch: (_) => setState(() {}),
+                  filters: [
+                    WebSegmented<_GameFilter>(
+                      options: const [
+                        (_GameFilter.all, 'Todos'),
+                        (_GameFilter.pending, 'Sin programar'),
+                        (_GameFilter.scheduled, 'Programados'),
+                        (_GameFilter.finished, 'Finalizados'),
+                      ],
+                      value: _filter,
+                      onChanged: (v) => setState(() => _filter = v),
                     ),
-                    WebColumn(
-                      'Modalidad',
-                      (g) => CellText(_mode(g.digits)),
-                      flex: 2,
-                    ),
-                    WebColumn(
-                      'Lotería',
-                      (g) => CellText(
-                        g.lotteryName.isEmpty ? 'Por definir' : g.lotteryName,
-                      ),
-                      flex: 3,
-                    ),
-                    WebColumn(
-                      'Fecha',
-                      (g) => CellText(
-                        [
-                          g.playedDate,
-                          g.playedTime,
-                        ].where((s) => s.isNotEmpty).join(' · '),
-                      ),
-                      flex: 2,
-                    ),
-                    WebColumn(
-                      'Jugadores',
-                      (g) => CellText('${g.playersCount}'),
-                      flex: 1,
-                    ),
-                    WebColumn(
-                      'Ganador',
-                      (g) => CellText(
-                        g.winningNumber == null
-                            ? '—'
-                            : formatGameNumber(g.winningNumber!, g.digits),
-                        mono: true,
-                      ),
-                      flex: 1,
-                    ),
-                    WebColumn('Estado', _stateChip, flex: 2),
                   ],
                 ),
+                const SizedBox(height: 18),
+                if (_loading)
+                  const TableSkeleton()
+                else if (_error != null)
+                  EmptyState(
+                    icon: Icons.error_outline_rounded,
+                    title: 'No se pudo cargar',
+                    message: _error,
+                  )
+                else if (rows.isEmpty)
+                  const EmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: 'Sin juegos para mostrar',
+                  )
+                else
+                  WebTable<GameRow>(
+                    rows: rows,
+                    onRowTap: _edit,
+                    mobileTitle: (g) => Text(
+                      'Juego #${g.id}',
+                      style: WebPalette.display(15, weight: FontWeight.w700),
+                    ),
+                    trailing: (g) => RowActions(
+                      busy: _busyId == g.id,
+                      actions: [
+                        RowAction(
+                          Icons.edit_calendar_outlined,
+                          'Programar / editar',
+                          () => _edit(g),
+                          enabled: !_isLocked(g),
+                        ),
+                        RowAction(
+                          Icons.delete_outline_rounded,
+                          'Eliminar',
+                          () => _delete(g),
+                          danger: true,
+                        ),
+                      ],
+                    ),
+                    columns: [
+                      WebColumn(
+                        'Juego',
+                        (g) => CellText('#${g.id}', strong: true),
+                        flex: 1,
+                      ),
+                      WebColumn(
+                        'Modalidad',
+                        (g) => CellText(_mode(g.digits)),
+                        flex: 2,
+                      ),
+                      WebColumn(
+                        'Lotería',
+                        (g) => CellText(
+                          g.lotteryName.isEmpty ? 'Por definir' : g.lotteryName,
+                        ),
+                        flex: 3,
+                      ),
+                      WebColumn(
+                        'Fecha',
+                        (g) => CellText(
+                          [
+                            g.playedDate,
+                            g.playedTime,
+                          ].where((s) => s.isNotEmpty).join(' · '),
+                        ),
+                        flex: 2,
+                      ),
+                      WebColumn(
+                        'Jugadores',
+                        (g) => CellText('${g.playersCount}'),
+                        flex: 1,
+                      ),
+                      WebColumn(
+                        'Ganador',
+                        (g) => CellText(
+                          g.winningNumber == null
+                              ? '—'
+                              : formatGameNumber(g.winningNumber!, g.digits),
+                          mono: true,
+                        ),
+                        flex: 1,
+                      ),
+                      WebColumn('Estado', _stateChip, flex: 2),
+                    ],
+                  ),
+              ],
             ],
           ),
         ),

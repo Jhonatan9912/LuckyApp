@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/widgets/players_bottom_sheet.dart'
     show PlayerRow;
@@ -26,6 +27,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
   final _search = TextEditingController();
   String _state = 'active';
   int? _digits; // filtro de modalidad
+  static const _gold = 0; // Gold tiene su propia lista, con los pagos
   List<PlayerRow> _all = [];
   int _total = 0;
   bool _loading = true;
@@ -263,6 +265,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                       (3, '3 cifras'),
                       (4, '4 cifras'),
                       (5, 'Quinta'),
+                      (_gold, 'Gold'),
                     ],
                     value: _digits,
                     onChanged: (v) => setState(() => _digits = v),
@@ -270,7 +273,12 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                 ],
               ),
               const SizedBox(height: 18),
-              if (_loading)
+              if (_digits == _gold)
+                const GoldAdminView(
+                  section: GoldSection.players,
+                  embedded: true,
+                )
+              else if (_loading)
                 const TableSkeleton()
               else if (_error != null)
                 EmptyState(

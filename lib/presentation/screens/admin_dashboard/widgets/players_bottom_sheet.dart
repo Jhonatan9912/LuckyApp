@@ -1,3 +1,4 @@
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -236,9 +237,6 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
   }
 
   Widget _buildDigitsFilterChips() {
-    // Solo lo mostramos para la pestaña "Activos"
-    if (_state != 'active') return const SizedBox.shrink();
-
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -253,6 +251,8 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
           _buildDigitsChip(label: '4 cifras', value: 4),
           const SizedBox(width: 8),
           _buildDigitsChip(label: 'Quinta', value: 5),
+          const SizedBox(width: 8),
+          _buildDigitsChip(label: 'Gold', value: 0),
         ],
       ),
     );
@@ -329,7 +329,9 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                 child: Row(
                   children: [
                     Text(
-                      'Jugadores (${widget.countLoader != null ? _dbTotal : filtered.length})',
+                      _digitsFilter == 0
+                          ? 'Jugadores Gold'
+                          : 'Jugadores (${widget.countLoader != null ? _dbTotal : filtered.length})',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Spacer(),
@@ -343,7 +345,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
               ),
 
               // TabBar principal: Activos / Histórico
-              Padding(
+              if (_digitsFilter != 0) Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: TabBar(
                   labelColor: const Color(0xFF4A3800),
@@ -360,7 +362,8 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                       setState(() {
                         _state = next;
                         // al cambiar de pestaña, quitamos filtro de dígitos
-                        _digitsFilter = null;
+                        // (Gold no depende de la pestaña)
+                        if (_digitsFilter != 0) _digitsFilter = null;
                       });
                       _refresh(); // recarga con el nuevo estado
                     }
@@ -372,6 +375,14 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
               _buildDigitsFilterChips(),
               const SizedBox(height: 4),
 
+              if (_digitsFilter == 0)
+                Expanded(
+                  child: GoldAdminView(
+                    section: GoldSection.players,
+                    scrollController: controller,
+                  ),
+                )
+              else ...[
               // Buscador
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -679,6 +690,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                             },
                           ),
               ),
+              ],
             ],
           ),
         ),

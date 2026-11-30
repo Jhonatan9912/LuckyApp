@@ -129,9 +129,8 @@ class GoldApi {
   Future<List<Map<String, dynamic>>> games() async =>
       _list((await _send('GET', '/admin/gold/games'))['items']);
 
-  Future<List<Map<String, dynamic>>> tickets(int gameId) async => _list(
-    (await _send('GET', '/admin/gold/games/$gameId/tickets'))['items'],
-  );
+  Future<List<Map<String, dynamic>>> tickets(int gameId) async =>
+      _list((await _send('GET', '/admin/gold/games/$gameId/tickets'))['items']);
 
   Future<void> review(int ticketId, {required bool approve}) => _send(
     'POST',
