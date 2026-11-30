@@ -5,6 +5,7 @@
 import 'winner_celebration.dart';
 import 'dart:async';
 
+import 'package:base_app/gold/gold_play_view.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +34,7 @@ import 'player_plan_page.dart';
 import 'player_play_page.dart';
 import 'player_referrals_page.dart';
 
-enum _Section { play, history, referrals, plan, help }
+enum _Section { play, gold, history, referrals, plan, help }
 
 class WebPlayerDashboard extends StatefulWidget {
   const WebPlayerDashboard({super.key});
@@ -380,6 +381,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
             'Jugar',
             'Genera tus números y resérvalos para el próximo sorteo',
           ),
+          _Section.gold => ('Gold', 'Escoge tus 5 números y paga para jugar'),
           _Section.history => ('Historial', 'Tus juegos, resultados y premios'),
           _Section.referrals => (
             'Referidos',
@@ -402,6 +404,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
             onOpenReferrals: () =>
                 setState(() => _section = _Section.referrals),
           ),
+          _Section.gold => const GoldPlayView(),
           _Section.history => PlayerHistoryPage(
             items: _ctrl.history,
             onRefresh: () => _ctrl.loadHistory(),
@@ -419,6 +422,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
         final shell = WebShellLayout(
           items: [
             const WebNavItem(Icons.casino_outlined, 'Jugar'),
+            const WebNavItem(Icons.stars_rounded, 'Gold'),
             const WebNavItem(Icons.history_rounded, 'Historial'),
             const WebNavItem(Icons.groups_2_outlined, 'Referidos'),
             const WebNavItem(Icons.workspace_premium_outlined, 'Mi plan'),
@@ -560,6 +564,8 @@ class _NotificationsList extends StatelessWidget {
             Icons.payments_outlined,
             WebPalette.emerald,
           ),
+          'gold_you_won' => (Icons.emoji_events_rounded, WebPalette.emerald),
+          'gold_approved' => (Icons.check_circle_outline, WebPalette.emerald),
           _ when kind.contains('reject') => (
             Icons.cancel_outlined,
             WebPalette.danger,

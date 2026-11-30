@@ -1,5 +1,5 @@
 # Términos y Condiciones de Uso de la Aplicación Método CAMO
-_Última actualización: 20 de agosto de 2025_
+_Última actualización: 30 de noviembre de 2026_
 
 **Propietario/Operador:** Carlos Andrés Muñoz Ordóñez (NIT 80180047-8)  
 **Ámbito:** Usuarios en Colombia  
@@ -7,7 +7,7 @@ _Última actualización: 20 de agosto de 2025_
 
 Estos Términos regulan el acceso y uso de la aplicación móvil **Método CAMO** (la “Aplicación”). Al descargar, instalar, registrarse o utilizar la Aplicación, usted (el “Usuario”) acepta estos Términos y la Política de Datos. Si no está de acuerdo, no use la Aplicación.
 
-La Aplicación ofrece **servicios de asesoría y organización colaborativa** para juegos de azar **autorizados**; **no opera ni explota** juegos de azar.  
+La Aplicación ofrece **servicios de asesoría y organización colaborativa** para juegos de azar **autorizados**. Salvo lo previsto para la **modalidad Gold** (sección 2.1), **no opera ni explota** juegos de azar.  
 **Normativa aplicable:** Ley 643 de 2001 (juegos de suerte y azar), Ley 1581 de 2012 y Decreto 1377 de 2013 (Habeas Data), y regulaciones de **Coljuegos**.
 
 > Este documento es un modelo general. Para dudas específicas, consulte a un profesional legal.
@@ -28,10 +28,26 @@ Incluye:
   - **Versión PRO (paga):** ofrece funcionalidades avanzadas como **reservar números**, **consultar el historial de resultados de juego**, y acceder a herramientas adicionales de análisis y organización dentro de la aplicación.
 
 **Aclaraciones:**
+- Las siguientes aclaraciones **no aplican a la modalidad Gold**, que se rige por la sección 2.1.
 - **No** operamos juegos de azar. Ofrecemos **asesoría/organización**. El Usuario **debe apostar** en casas autorizadas por **Coljuegos**.  
 - Los **premios no se comparten**; cada Usuario apuesta de forma individual y **retiene su premio** si gana.  
 - **Donaciones voluntarias**: si un Usuario desea agradecer tras ganar, puede donar de forma voluntaria (sin obligación) por los medios que se habiliten (botón de pago, transferencia, enlace).  
 - **Libertad de apuesta**: el Usuario puede usar los números asignados en la casa autorizada de su preferencia. No facilitamos apuestas directas ni recibimos fondos para ellas.
+
+## 2.1. Modalidad Gold
+En Gold el Usuario **paga dinero** para participar con los números que escoge:
+
+- **Selección:** cada jugador escoge **exactamente 5 números** del 00 al 99, una sola vez en cada juego. Puede volver a participar cuando se publique el número ganador. No requiere un plan de suscripción.
+- **Repetición de números:** un número solo vuelve a estar disponible después de que se hayan tomado los 100. Por eso **un mismo número puede tenerlo más de un jugador** y puede haber **varios ganadores**.
+- **Valor:** la Aplicación muestra el valor por número y el total antes de reservar. El valor no cambia para un juego que ya tiene reservas.
+- **Pago:** se hace **por fuera de la Aplicación**, a la cuenta, billetera o llave que se muestra en pantalla. La Aplicación no procesa el pago ni lo cobra a través de Google Play. Verifique los datos y el nombre del titular antes de consignar y conserve el soporte de su pago.
+- **Estados:** la reserva queda **pendiente de pago** hasta que el administrador la confirme (**reservado**) o la rechace (**rechazado**). Si se rechaza, los números quedan libres.
+- **Solo participan las reservas confirmadas.** Si no paga, no recibe premio aunque su número resulte ganador.
+- **Cambios:** una vez hecha la reserva, el jugador no puede cambiarla ni cancelarla desde la Aplicación.
+- **Cierre:** no se aceptan reservas desde la fecha y hora programadas para el sorteo (hora de Colombia).
+- **Reclamos:** si pagó y su reserva aparece rechazada o sigue pendiente, comuníquese **antes del sorteo** por los canales de la sección de contacto. Estos Términos no limitan los derechos que la ley reconoce al consumidor.
+
+---
 
 ## 3. Política de Referidos – Aplicación CAMO
 > La siguiente política forma parte integral de estos Términos y Condiciones.
@@ -44,8 +60,8 @@ Este programa tiene una finalidad estrictamente comercial y de promoción de ser
 
 ### 2. Naturaleza del servicio CAMO
 CAMO es una plataforma de asesoría y orientación digital en temas relacionados con los juegos de suerte y azar, desde una perspectiva informativa, estadística y recreativa.  
-La aplicación no vende ni administra apuestas, ni interviene en la operación de juegos de azar.  
-Los ingresos provienen exclusivamente del pago por servicios de asesoría tecnológica y acceso a funcionalidades dentro de la aplicación.
+Salvo la modalidad Gold (sección 2.1), la aplicación no vende ni administra apuestas, ni interviene en la operación de juegos de azar.  
+Aparte de los pagos de Gold, los ingresos provienen del pago por servicios de asesoría tecnológica y acceso a funcionalidades dentro de la aplicación.
 
 ---
 

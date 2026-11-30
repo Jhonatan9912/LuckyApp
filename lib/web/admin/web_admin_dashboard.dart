@@ -11,6 +11,7 @@ import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
 import 'package:base_app/data/api/auth_api.dart';
 import 'package:base_app/data/session/session_manager.dart';
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/widgets/games_report.dart';
@@ -25,7 +26,7 @@ import 'admin_players_page.dart';
 import 'admin_referrals_page.dart';
 import 'admin_users_page.dart';
 
-enum _Section { overview, users, games, players, referrals }
+enum _Section { overview, users, games, players, gold, referrals }
 
 class WebAdminDashboard extends StatefulWidget {
   const WebAdminDashboard({super.key});
@@ -152,6 +153,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
           _Section.users => ('Usuarios', 'Cuentas, roles y planes'),
           _Section.games => ('Juegos', 'Programación de sorteos y resultados'),
           _Section.players => ('Jugadores', 'Números reservados por juego'),
+          _Section.gold => ('Gold', 'Jugadores, pagos, sorteo y cuenta de pago'),
           _Section.referrals => (
             'Referidos y pagos',
             'Comisiones, retiros y comprobantes',
@@ -169,6 +171,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
           _Section.users => AdminUsersPage(ctrl: _ctrl),
           _Section.games => AdminGamesPage(ctrl: _ctrl),
           _Section.players => AdminPlayersPage(ctrl: _ctrl),
+          _Section.gold => const GoldAdminView(),
           _Section.referrals => AdminReferralsPage(ctrl: _refCtrl),
         };
 
@@ -178,6 +181,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             const WebNavItem(Icons.people_alt_outlined, 'Usuarios'),
             const WebNavItem(Icons.casino_outlined, 'Juegos'),
             const WebNavItem(Icons.sports_esports_outlined, 'Jugadores'),
+            const WebNavItem(Icons.stars_rounded, 'Gold'),
             WebNavItem(
               Icons.payments_outlined,
               'Referidos y pagos',

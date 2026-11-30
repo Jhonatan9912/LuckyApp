@@ -1,3 +1,4 @@
+import 'package:base_app/gold/gold_play_view.dart';
 import 'package:flutter/material.dart';
 import 'widgets/ball_tube.dart';
 import 'widgets/play_button.dart';
@@ -376,7 +377,8 @@ Column(
             digits: uiDigits,
             maxDigits: maxDigits,
             disabled: _ctrl.animating || _ctrl.reserving,
-            onChanged: _onDigitsChanged,
+            onChanged: (d) =>
+                d == _GameModeSelector.gold ? _openGold() : _onDigitsChanged(d),
           ),
         ),
       ),
@@ -823,6 +825,19 @@ if (digits == 5) {
     }
   }
 
+  /// Gold tiene su propia pantalla: se escogen los números a mano.
+  Future<void> _openGold() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Gold')),
+          body: const SafeArea(child: GoldPlayView()),
+        ),
+      ),
+    );
+    if (mounted) await _ctrl.loadWins();
+  }
+
   Future<void> _openSubscriptionSheet() async {
     if (!mounted) return;
     await showModalBottomSheet(
@@ -1144,6 +1159,9 @@ class _GameModeSelector extends StatelessWidget {
   final bool disabled;
   final ValueChanged<int> onChanged;
 
+  /// Valor del menú que abre el juego Gold.
+  static const gold = 0;
+
   const _GameModeSelector({
     required this.digits,
     required this.maxDigits,
@@ -1156,12 +1174,14 @@ class _GameModeSelector extends StatelessWidget {
     3 => '3 Cifras',
     4 => '4 Cifras',
     5 => 'Quinta',
+    gold => '⭐ Gold',
     _ => '$d Cifras',
   };
 
   @override
   Widget build(BuildContext context) {
-    final entries = [2, 3, if (maxDigits >= 4) 4, if (maxDigits >= 5) 5];
+    // Gold no necesita plan: está siempre disponible
+    final entries = [2, 3, if (maxDigits >= 4) 4, if (maxDigits >= 5) 5, gold];
 
     return PopupMenuButton<int>(
       enabled: !disabled,

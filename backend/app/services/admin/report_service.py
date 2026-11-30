@@ -15,7 +15,7 @@ from reportlab.platypus import (
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    mode_label, pending_title, thousands, winners_text,
+    game_mode, pending_title, thousands, winners_text,
 )
 
 # La cuadrícula completa solo es legible hasta 3 cifras (1.000 números)
@@ -164,7 +164,7 @@ def _overview_story(details) -> list:
     for i, d in enumerate(details):
         game = d["game"]
         rows.append([
-            _p(f"#{game['id']}", _STRONG), _p(mode_label(game["digits"])),
+            _p(f"#{game['id']}", _STRONG), _p(game_mode(game)),
             _p(game["status"]), thousands(len(d["players"])),
             _p(d["current"]), d["winning"] or "-",
             _p(winners_text(d) or "Pendiente"),
@@ -194,7 +194,7 @@ def _brief_story(details) -> list:
         game = d["game"]
         rows.append([
             Paragraph(f"<b>#{game['id']}</b><br/>"
-                      f"<font size='8'>{mode_label(game['digits'])}</font>", _TEXT),
+                      f"<font size='8'>{game_mode(game)}</font>", _TEXT),
             Paragraph(f"{_escape(game['status'])}<br/><font color='#6B7280' size='7.5'>"
                       f"{_escape(_schedule(game))}</font>", _TEXT),
             Paragraph(f"{thousands(len(d['players']))} jugad.<br/>"
@@ -228,7 +228,7 @@ def _brief_story(details) -> list:
     winner_rows, fills = [], {}
     for d in closed:
         game = d["game"]
-        label = f"#{game['id']} · {mode_label(game['digits'])}"
+        label = f"#{game['id']} · {game_mode(game)}"
         for player in d["winners"] or [None]:
             if player:
                 fills[len(winner_rows)] = _GREEN
@@ -264,10 +264,11 @@ def _summary_story(conn, detail) -> list:
             ["Última reserva", game["last_reserved_at"]]]
     if game["closed"]:
         rows.append(["Cantidad de ganadores", str(len(detail["winners"]))])
+    rows += [list(item) for item in game.get("extra", [])]
     if stats["ahead"]:
         # Pasa si alguien cambia sus números justo al completarse una vuelta, o
         # si el administrador borra una selección: lo liberado sale primero
-        rows.append(["Adelantados por cambios de selección", str(stats["ahead"])])
+        rows.append(["Adelantados porque se liberaron otros", str(stats["ahead"])])
     if incomplete:
         rows.append(["Jugadores sin 5 números exactos", str(incomplete)])
     if stats["out_of_range"]:
@@ -349,6 +350,19 @@ def _players_story(detail) -> list:
         _table(["#", "Jugador", "Sus números", "Reservó"], rows,
                [28, 190, _WIDTH - 298, 80], fills),
     ]
+
+
+def _rejected_story(detail) -> list:
+    """Reservas rechazadas por falta de pago (solo Gold)."""
+    if not detail.get("rejected"):
+        return []
+    rows = [[_player_cell(p),
+             _p("  ".join(fmt_number(n, detail["game"]["digits"]) for n in p["numbers"])),
+             _date_cell(p["reserved_at"])] for p in detail["rejected"]]
+    return [*_section(f"Reservas rechazadas ({len(rows)})",
+                      "No se confirmó el pago: estos números quedaron libres."),
+            _table(["Jugador", "Números que había escogido", "Reservó"], rows,
+                   [215, _WIDTH - 295, 80])]
 
 
 def _holders_story(detail) -> list:
@@ -434,12 +448,13 @@ def _game_story(conn, detail: Dict[str, Any], now: str) -> list:
     subtitle = f"{game['status']} · Consulta del {now} (hora de Colombia)"
     if not game["closed"]:
         subtitle += " · Los datos cambian con nuevas reservas"
-    story = [_banner(f"Juego #{game['id']} · {mode_label(game['digits'])}", subtitle)]
+    story = [_banner(f"Juego #{game['id']} · {game_mode(game)}", subtitle)]
     story += _summary_story(conn, detail)
     story += _rounds_story(detail)
     if game["closed"]:
         story += _winners_story(detail)
     story += _players_story(detail)
+    story += _rejected_story(detail)
     story += _holders_story(detail)
     story += _pending_story(detail)
     return story
@@ -457,7 +472,7 @@ def _page_footer(canvas, doc) -> None:
 
 
 def build_games_report(
-    conn, games: List[Dict[str, Any]], full: bool = True
+    conn, games: List[Dict[str, Any]], full: bool = True, load=game_detail
 ) -> bytes:
     """
     full: el detalle de cada juego, cada uno en página nueva.
@@ -471,7 +486,7 @@ def build_games_report(
                             leftMargin=_MARGIN, rightMargin=_MARGIN,
                             topMargin=_MARGIN, bottomMargin=48)
 
-    details = [game_detail(conn, game) for game in games]
+    details = [load(conn, game) for game in games]
     if full:
         story: list = _overview_story(details) if len(details) > 1 else []
         for index, detail in enumerate(details):

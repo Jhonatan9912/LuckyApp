@@ -129,12 +129,18 @@ Future<List<ReportGame>> fetchReportGames() async {
   ];
 }
 
-Future<ReportFile> fetchReport(ReportFormat format, ReportChoice choice) async {
+Future<ReportFile> fetchReport(
+  ReportFormat format,
+  ReportChoice choice, {
+  bool gold = false,
+}) async {
   final query = choice.gameId != null
       ? 'game_id=${choice.gameId}'
       : 'state=${choice.state.name}'
             '&detail=${choice.full ? 'full' : 'summary'}';
-  final path = format == ReportFormat.pdf
+  final path = gold
+      ? 'gold/report/${format.name}'
+      : format == ReportFormat.pdf
       ? 'games/report/pdf'
       : 'dashboard/export-active-games';
   final r = await _get('$path?$query');
@@ -151,7 +157,7 @@ Future<ReportFile> fetchReport(ReportFormat format, ReportChoice choice) async {
       ? ''
       : (choice.full ? '-completo' : '-resumido');
   return ReportFile(
-    'Reporte-$what$kind.${format.extension}',
+    'Reporte-${gold ? 'gold-' : ''}$what$kind.${format.extension}',
     r.bodyBytes,
     format.mimeType,
   );

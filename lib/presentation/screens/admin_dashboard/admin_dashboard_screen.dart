@@ -1,13 +1,7 @@
 // lib/presentation/screens/admin_dashboard/admin_dashboard_screen.dart
-import 'dart:io';                           // 👈 NUEVO
-import 'package:path_provider/path_provider.dart'; // 👈 NUEVO
-import 'package:open_filex/open_filex.dart';     // ya lo tenías
-import 'package:share_plus/share_plus.dart';     // 👈 NUEVO
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:base_app/core/ui/dialogs.dart';
 import 'package:flutter/material.dart';
-import 'package:base_app/core/utils/download/browser_download.dart';
 import 'logic/admin_dashboard_controller.dart';
 import 'widgets/kpi_grid.dart';
 import 'widgets/loans_by_month_chart.dart';
@@ -18,11 +12,12 @@ import 'widgets/games_bottom_sheet.dart';
 import 'widgets/players_bottom_sheet.dart';
 import 'widgets/referrals_bottom_sheet.dart';
 import 'widgets/games_report.dart';
+import 'widgets/report_delivery.dart';
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
 
-enum _ReportAction { close, open, share }
 
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -113,50 +108,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       notify('Generando el reporte…');
       final report = await fetchReport(format, choice);
 
-      if (kIsWeb) {
-        downloadBytesInBrowser(
-          report.bytes,
-          fileName: report.name,
-          mimeType: report.mimeType,
-        );
-        return;
-      }
-
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/${report.name}');
-      await file.writeAsBytes(report.bytes, flush: true);
       if (!mounted) return;
-
-      final action = await showDialog<_ReportAction>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Reporte listo'),
-          content: Text('${report.name}\n\n¿Qué deseas hacer?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.close),
-              child: const Text('Cerrar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.share),
-              child: const Text('Compartir / Guardar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(_ReportAction.open),
-              child: const Text('Abrir'),
-            ),
-          ],
-        ),
-      );
-
-      if (action == _ReportAction.open) {
-        final result = await OpenFilex.open(file.path);
-        if (result.type != ResultType.done) {
-          notify('No se pudo abrir. Usa "Compartir / Guardar".');
-        }
-      } else if (action == _ReportAction.share) {
-        await Share.shareXFiles([XFile(file.path)], text: 'Reporte de juegos');
-      }
+      await deliverReport(context, report);
     } catch (e) {
       debugPrint('Error en el reporte: $e');
       notify('No se pudo descargar el reporte.');
@@ -432,6 +385,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           onGamesTap: _openGamesSheet,
                           onPlayersTap: _openPlayersSheet,
                           onReferralsTap: _openReferralsSheet,
+                        ),
+                        const SizedBox(height: 12),
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.stars_rounded),
+                            title: const Text(
+                              'Gold',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: const Text(
+                              'Jugadores, pagos, sorteo y cuenta de pago',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => Scaffold(
+                                  appBar: AppBar(title: const Text('Gold')),
+                                  body: const SafeArea(child: GoldAdminView()),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 24),
                       ],

@@ -12,14 +12,20 @@ class UserHasActiveGames(Exception):
 
 # Victorias del usuario: juegos con número ganador que coincide con uno de
 # los números que reservó (misma regla que count_user_wins / el historial).
-_WINS_SQL = """(
+_WINS_SQL = """((
                 SELECT COUNT(DISTINCT gw.id)::int
                 FROM public.game_numbers gnw
                 JOIN public.games gw ON gw.id = gnw.game_id
                 WHERE gnw.taken_by = u.id
                   AND gw.winning_number IS NOT NULL
                   AND gnw.number = gw.winning_number
-                )"""
+                ) + (
+                SELECT COUNT(DISTINCT gg.id)::int
+                FROM public.gold_tickets gt
+                JOIN public.gold_games gg ON gg.id = gt.game_id
+                WHERE gt.user_id = u.id AND gt.status = 'approved'
+                  AND gg.winning_number = ANY(gt.numbers)
+                ))"""
 
 def list_users(q: Optional[str] = None, page: int = 1, per_page: int = 50) -> Dict[str, Any]:
     page = max(1, int(page or 1))
@@ -231,7 +237,8 @@ def update_user_role(user_id: int, new_role_id: int) -> Dict[str, Any]:
 def delete_user(user_id: int) -> bool:
     try:
         numbers_count = db.session.execute(
-            text("SELECT COUNT(*) FROM game_numbers WHERE taken_by = :uid")
+            text("SELECT (SELECT COUNT(*) FROM game_numbers WHERE taken_by = :uid)"
+                 " + (SELECT COUNT(*) * 5 FROM gold_tickets WHERE user_id = :uid)")
             .bindparams(bindparam("uid", type_=Integer)),
             {"uid": user_id},
         ).scalar() or 0

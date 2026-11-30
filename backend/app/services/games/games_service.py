@@ -971,4 +971,11 @@ def count_user_wins(user_id: int) -> int:
         ),
         {"uid": int(user_id)},
     ).scalar()
-    return int(row or 0)
+    gold_wins = db.session.execute(text("""
+        SELECT COUNT(DISTINCT g.id)
+        FROM gold_tickets t
+        JOIN gold_games g ON g.id = t.game_id
+        WHERE t.user_id = :uid AND t.status = 'approved'
+          AND g.winning_number = ANY(t.numbers)
+    """), {"uid": int(user_id)}).scalar()
+    return int(row or 0) + int(gold_wins or 0)

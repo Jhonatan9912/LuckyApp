@@ -40,6 +40,10 @@ def mode_label(digits: int) -> str:
     return "Quinta" if digits == 5 else f"{digits} cifras"
 
 
+def game_mode(game: Dict[str, Any]) -> str:
+    return game.get("mode") or mode_label(game["digits"])
+
+
 def _time_12h(value) -> str:
     suffix = "a. m." if value.hour < 12 else "p. m."
     return f"{value.hour % 12 or 12}:{value.minute:02d} {suffix}"

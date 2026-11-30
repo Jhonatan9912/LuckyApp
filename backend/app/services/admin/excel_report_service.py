@@ -19,7 +19,7 @@ from openpyxl.utils import get_column_letter
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    mode_label, pending_title, thousands, winners_text,
+    game_mode, pending_title, thousands, winners_text,
 )
 
 _NAVY, _GOLD = "14213D", "D4AF37"
@@ -217,6 +217,7 @@ def _game_info(ws, detail) -> int:
         ("Máximo de veces de un número", stats["max_times"]),
         ("Número ganador", detail["winning"] or "Pendiente"),
         ("Ganadores", winners_text(detail) or "Pendiente"),
+        *game.get("extra", []),
     ]
     row = 3
     for label, value in info:
@@ -231,7 +232,7 @@ def _game_info(ws, detail) -> int:
 def _game_sheet(ws, detail) -> None:
     game, stats = detail["game"], detail["stats"]
     digits = game["digits"]
-    _banner(ws, f"Juego #{game['id']} · {mode_label(digits)} · {game['status']}",
+    _banner(ws, f"Juego #{game['id']} · {game_mode(game)} · {game['status']}",
             "Naranja: número repetido. Verde: ganador.", _LAST_COLUMN)
     row = _game_info(ws, detail)
 
@@ -246,7 +247,7 @@ def _game_sheet(ws, detail) -> None:
         _span(ws, row, 4, 5, r["status"], fill, align=_CENTER)
 
     row = _section(ws, row + 2, f"Jugadores y sus números ({len(detail['players'])})")
-    headers = ["#", "Jugador", "Teléfono", "Código", "Plan actual",
+    headers = ["#", "Jugador", "Teléfono", "Código", game.get("plan_header", "Plan actual"),
                *_NUMBER_HEADERS, "Reservó", "Repetidos que tiene", "Resultado"]
     _header(ws, row, headers)
     header_row = row
@@ -261,6 +262,15 @@ def _game_sheet(ws, detail) -> None:
         _fit_height(ws, row, _repeated_of(p, detail), 56)
         _paint_numbers(ws, row, 6, p, detail)
     ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(headers))}{row}"
+
+    if detail.get("rejected"):
+        row = _section(ws, row + 2, f"Reservas rechazadas ({len(detail['rejected'])})")
+        _header(ws, row, ["#", "Jugador", "Teléfono", "Código", "Pago",
+                          *_NUMBER_HEADERS, "Reservó"])
+        for index, p in enumerate(detail["rejected"], 1):
+            row += 1
+            _write_row(ws, row, [index, p["name"], p["phone"], p["code"], p["plan"],
+                                 *_numbers_cells(p, digits), p["reserved_at"]])
 
     merge = len(detail["holders"]) <= _MAX_MERGED_ROWS
     row = _section(ws, row + 2, "Quién tiene cada número (en orden de reserva)")
@@ -299,9 +309,12 @@ def _game_sheet(ws, detail) -> None:
 
 
 def build_excel_report(
-    conn, games: List[Dict[str, Any]], title: str, full: bool = True
+    conn, games: List[Dict[str, Any]], title: str, full: bool = True,
+    load=game_detail,
 ) -> bytes:
     wb = openpyxl.Workbook()
+    # "Pago" en Gold; en los demás juegos, el plan del jugador
+    plan_header = games[0].get("plan_header", "Plan actual") if games else "Plan actual"
     summary = wb.active
     summary.title = "Resumen"
 
@@ -315,7 +328,7 @@ def build_excel_report(
         wb, "Ganadores", "Ganadores",
         "Solo juegos cerrados.",
         ["Juego", "Modalidad", "Lotería", "Fecha sorteo", "Número ganador",
-         "Jugador", "Teléfono", "Código", "Plan actual", *_NUMBER_HEADERS,
+         "Jugador", "Teléfono", "Código", plan_header, *_NUMBER_HEADERS,
          "Reservó"],
         [10, 14, 22, 14, 14, 32, 15, 14, 28, 11, 11, 11, 11, 11, 22],
         "No hay juegos cerrados en esta selección.")
@@ -324,7 +337,7 @@ def build_excel_report(
         "Naranja: número repetido. Verde: ganador. Filtra con las flechas del "
         "encabezado.",
         ["Juego", "Modalidad", "Estado", "Lotería", "Fecha sorteo", "Jugador",
-         "Teléfono", "Código", "Plan actual", *_NUMBER_HEADERS, "Reservó",
+         "Teléfono", "Código", plan_header, *_NUMBER_HEADERS, "Reservó",
          "Repetidos que tiene", "Número ganador", "Resultado"],
         [10, 14, 24, 22, 14, 32, 15, 14, 32, 11, 11, 11, 11, 11, 24, 50, 17, 12],
         "No hay jugadores que mostrar.")
@@ -352,9 +365,9 @@ def build_excel_report(
 
     summary_row = 4
     for game in games:
-        detail = game_detail(conn, game)
+        detail = load(conn, game)
         stats = detail["stats"]
-        digits, mode = game["digits"], mode_label(game["digits"])
+        digits, mode = game["digits"], game_mode(game)
         sheet_name = f"Juego {game['id']}"
 
         summary_row += 1
