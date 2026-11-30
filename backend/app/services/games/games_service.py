@@ -20,6 +20,28 @@ from app.subscriptions.service import get_status as get_sub_status  # 👈 NUEVO
 class NoNumbersAvailable(Exception):
     """No quedan 5 números sin reservar ni apartar."""
 
+class ReservationsClosed(Exception):
+    """Llegó la hora del sorteo: no se reparten más números."""
+
+CLOSED_MESSAGE = (
+    "Las reservas de este juego ya cerraron porque llegó la hora del sorteo. "
+    "Podrás jugar cuando se anuncie el ganador."
+)
+
+def _draw_passed(game_id: int) -> bool:
+    """
+    True si llegó la fecha y hora programadas (en hora de Colombia). Sin fecha
+    el juego no cierra; con fecha y sin hora, cierra al terminar ese día.
+    Evita que alguien juegue cuando ya se conoce el resultado.
+    """
+    return bool(db.session.execute(text("""
+        SELECT COALESCE(
+            scheduled_date + COALESCE(scheduled_time, TIME '23:59:59')
+                <= (NOW() AT TIME ZONE 'America/Bogota'),
+            FALSE)
+        FROM games WHERE id = :gid
+    """), {"gid": game_id}).scalar())
+
 def _is_user_pro(user_id: int) -> bool:
     """
     True si el usuario tiene acceso PRO vigente:
@@ -449,11 +471,11 @@ def generate_five_available(
     - PRO con plan suficiente: muestra 5 números libres del juego abierto.
     - Sin PRO o plan insuficiente: devuelve preview local (game_id=None).
     """
-    # Si su juego activo ya está lleno (esperando sorteo), no se le ofrecen
-    # números nuevos: se devuelven los que ya tiene.
+    # Si su juego activo ya está lleno o llegó la hora del sorteo, no se le
+    # ofrecen números nuevos: se devuelven los que ya tiene.
     if user_id:
         active = _find_user_active_game(int(user_id), digits)
-        if active and active[1] != 1:
+        if active and (active[1] != 1 or _draw_passed(active[0])):
             own = _get_user_numbers(int(user_id), active[0])
             if len(own) == 5:
                 return active[0], own
@@ -476,6 +498,9 @@ def generate_five_available(
 
     # 👉 Buscar juego abierto SIN crear uno nuevo
     gid = find_active_unscheduled_game_id(digits=digits)
+
+    if gid is not None and _draw_passed(gid):
+        raise ReservationsClosed()
 
     numbers = _hold_free_numbers(int(user_id), gid, digits)
     if not numbers:
@@ -596,6 +621,16 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
             "ok": False,
             "code": "GAME_SWITCHED",
             "error": "El juego ya fue cerrado. Vuelve a jugar."
+        }
+
+    # 2) Llegó la hora del sorteo
+    if _draw_passed(game_id):
+        db.session.rollback()
+        return {
+            "ok": False,
+            "code": "RESERVATIONS_CLOSED",
+            "error": CLOSED_MESSAGE,
+            "message": CLOSED_MESSAGE,
         }
 
     # ⛔ Tope por usuario en este juego: no permitir segundo commit ni parciales
@@ -724,6 +759,15 @@ def release_selection(user_id: int, game_id: int) -> dict:
                 "ok": False,
                 "code": "GAME_LOCKED",
                 "error": "Tu juego ya se completó y está esperando el sorteo. No puedes cambiar tus números.",
+            }
+
+        if _draw_passed(game_id) and _count_user_numbers_in_game(user_id, game_id) > 0:
+            db.session.rollback()
+            return {
+                "ok": False,
+                "code": "GAME_LOCKED",
+                "error": "Las reservas ya cerraron porque llegó la hora del "
+                         "sorteo. No puedes cambiar tus números.",
             }
 
         res = db.session.execute(text("""

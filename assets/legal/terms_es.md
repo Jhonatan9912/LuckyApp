@@ -34,6 +34,8 @@ Incluye:
 - **Donaciones voluntarias**: si un Usuario desea agradecer tras ganar, puede donar de forma voluntaria (sin obligación) por los medios que se habiliten (botón de pago, transferencia, enlace).  
 - **Libertad de apuesta**: el Usuario puede usar los números asignados en la casa autorizada de su preferencia. No facilitamos apuestas directas ni recibimos fondos para ellas.
 
+**Cierre de reservas (todos los juegos):** desde la fecha y hora programadas del sorteo (hora de Colombia) no se pueden reservar, cambiar ni liberar números hasta que se publique el ganador.
+
 ## 2.1. Modalidad Gold
 En Gold el Usuario **paga dinero** para participar con los números que escoge:
 

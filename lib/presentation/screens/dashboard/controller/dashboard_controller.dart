@@ -1209,6 +1209,11 @@ if (_mode == GameMode.digits2) {
     );
   }
 
+  if (code == 'RESERVATIONS_CLOSED') {
+    _discardUnconfirmed();
+    return ReserveOutcome(ok: false, code: code, message: msg, status: status);
+  }
+
   if (code == 'NETWORK_ERROR') {
     _discardUnconfirmed();
     return const ReserveOutcome(
