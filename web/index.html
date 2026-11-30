@@ -76,6 +76,21 @@
       setTimeout(function () { el.remove(); }, 350);
     });
   </script>
+  <!-- Las partes diferidas (main.dart.js_N.part.js) no cambian de nombre entre
+       versiones y la CDN ha llegado a entregar copias viejas, que dejan
+       "No se pudo cargar". Cada visita las pide con una dirección única. -->
+  <script>
+    (function () {
+      var stamp = Date.now(); // una por visita
+      window.dartDeferredLibraryLoader = function (uri, onLoad, onError) {
+        var s = document.createElement('script');
+        s.src = uri + (String(uri).indexOf('?') < 0 ? '?' : '&') + 'v=' + stamp;
+        s.onload = onLoad;
+        s.onerror = onError;
+        document.head.appendChild(s);
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 
   <!-- Aviso de cookies (esenciales + Google Analytics) -->

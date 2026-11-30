@@ -36,6 +36,8 @@ Incluye:
 
 **Cierre de reservas (todos los juegos):** desde la fecha y hora programadas del sorteo (hora de Colombia) no se pueden reservar, cambiar ni liberar números hasta que se publique el ganador.
 
+**Sorteo aplazado o cancelado (todos los juegos):** si un sorteo no se realiza en la fecha prevista, el organizador informará cuándo se hará. Esté pendiente de los avisos de la Aplicación.
+
 ## 2.1. Modalidad Gold
 En Gold el Usuario **paga dinero** para participar con los números que escoge:
 
@@ -43,9 +45,9 @@ En Gold el Usuario **paga dinero** para participar con los números que escoge:
 - **Repetición de números:** un número solo vuelve a estar disponible después de que se hayan tomado los 100. Por eso **un mismo número puede tenerlo más de un jugador** y puede haber **varios ganadores**.
 - **Valor:** la Aplicación muestra el valor por número y el total antes de reservar. El valor no cambia para un juego que ya tiene reservas.
 - **Pago:** se hace **por fuera de la Aplicación**, a la cuenta, billetera o llave que se muestra en pantalla. La Aplicación no procesa el pago ni lo cobra a través de Google Play. Verifique los datos y el nombre del titular antes de consignar y conserve el soporte de su pago.
-- **Estados:** la reserva queda **pendiente de pago** hasta que el administrador la confirme (**reservado**) o la rechace (**rechazado**). Si se rechaza, los números quedan libres.
+- **Estados:** la reserva queda **pendiente de pago** hasta que el administrador la confirme (**reservado**) o la rechace (**rechazado**). Se rechaza cuando **no se ha pagado**, y en ese caso los números quedan libres.
 - **Solo participan las reservas confirmadas.** Si no paga, no recibe premio aunque su número resulte ganador.
-- **Premio:** se entrega una vez publicado el número ganador, a quienes tengan ese número en una reserva confirmada. El organizador del juego informa al ganador cómo se le paga.
+- **Premio:** su valor **no es fijo** y puede variar de un juego a otro. Se entrega una vez publicado el número ganador, a quienes tengan ese número en una reserva confirmada. El organizador del juego informa al ganador cómo se le paga.
 - **Cambios:** una vez hecha la reserva, el jugador no puede cambiarla ni cancelarla desde la Aplicación.
 - **Cierre:** no se aceptan reservas desde la fecha y hora programadas para el sorteo (hora de Colombia).
 - **Reclamos:** si pagó y su reserva aparece rechazada o sigue pendiente, comuníquese **antes del sorteo** por los canales de la sección de contacto. Estos Términos no limitan los derechos que la ley reconoce al consumidor.
