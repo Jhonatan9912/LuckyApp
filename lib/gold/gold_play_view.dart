@@ -86,8 +86,9 @@ class _GoldPlayViewState extends State<GoldPlayView> {
     final numbers = _selected.toList()..sort();
 
     final ok = await _paymentDialog(
-      title: '¿Reservar ${goldNumbers(numbers)}?',
-      note: 'No podrás cambiarlos ni cancelarlos.',
+      title: '¿Reservar estos números?',
+      note:
+          '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
       payment: payment,
       total: total,
       okText: 'Sí, reservar',
@@ -143,7 +144,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(note),
+                Text(note, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
                 GoldPaymentCard(payment: payment, total: total),
               ],

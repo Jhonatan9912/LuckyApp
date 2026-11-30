@@ -43,6 +43,7 @@ En Gold el Usuario **paga dinero** para participar con los números que escoge:
 - **Pago:** se hace **por fuera de la Aplicación**, a la cuenta, billetera o llave que se muestra en pantalla. La Aplicación no procesa el pago ni lo cobra a través de Google Play. Verifique los datos y el nombre del titular antes de consignar y conserve el soporte de su pago.
 - **Estados:** la reserva queda **pendiente de pago** hasta que el administrador la confirme (**reservado**) o la rechace (**rechazado**). Si se rechaza, los números quedan libres.
 - **Solo participan las reservas confirmadas.** Si no paga, no recibe premio aunque su número resulte ganador.
+- **Premio:** se entrega una vez publicado el número ganador, a quienes tengan ese número en una reserva confirmada. El organizador del juego informa al ganador cómo se le paga.
 - **Cambios:** una vez hecha la reserva, el jugador no puede cambiarla ni cancelarla desde la Aplicación.
 - **Cierre:** no se aceptan reservas desde la fecha y hora programadas para el sorteo (hora de Colombia).
 - **Reclamos:** si pagó y su reserva aparece rechazada o sigue pendiente, comuníquese **antes del sorteo** por los canales de la sección de contacto. Estos Términos no limitan los derechos que la ley reconoce al consumidor.
