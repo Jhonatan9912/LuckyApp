@@ -511,7 +511,7 @@ class _PayoutsChip extends StatelessWidget {
       label: Text(
         label,
         style: TextStyle(
-          color: selected ? const Color(0xFF4A3800) : const Color(0xFF5A4A20),
+          color: const Color(0xFF111111),
           fontWeight: FontWeight.w600,
           fontSize: 13,
         ),
