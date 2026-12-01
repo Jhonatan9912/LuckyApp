@@ -54,20 +54,72 @@ def mature_commissions(days: int | None = None, minutes: int | None = None) -> i
     db.session.commit()  # 👈 ESTE COMMIT ES LO QUE FALTABA
     return int(res.rowcount or 0)
 
-def reject_commissions_for_token(purchase_token: str) -> int:
+def reject_commissions_for_token(purchase_token: str, order_id: str | None = None) -> int:
+    """
+    Google avisó un reembolso: se anula la comisión de la orden reembolsada (si
+    no se sabe cuál, la de la última compra de ese token) mientras no se haya
+    pagado: retenida, disponible o en retiro. Las de otros periodos no se tocan,
+    lo ya pagado no se descuenta y repetir el aviso no anula nada más.
+    """
     if not purchase_token:
         return 0
-    with db.session.begin_nested():
-        res = db.session.execute(
-            text("""
-                UPDATE referral_commissions
-                   SET status = 'rejected'
-                 WHERE purchase_token = :token
-                   AND status = 'pending'
-            """),
-            {"token": purchase_token},
-        )
-        return int(res.rowcount or 0)
+    find = """
+        SELECT id, status, payout_request_id FROM referral_commissions
+         WHERE purchase_token = :token
+           AND (CAST(:order_id AS TEXT) IS NULL OR order_id = :order_id)
+         ORDER BY id DESC LIMIT 1
+    """
+    params = {"token": purchase_token, "order_id": order_id}
+
+    for _ in range(5):
+        seen = db.session.execute(text(find), params).mappings().first()
+        if not seen:
+            db.session.rollback()
+            return 0
+        if seen["payout_request_id"] is not None:
+            # Se bloquea primero la solicitud, en el mismo orden que al pagar
+            db.session.execute(text(
+                "SELECT id FROM payout_requests WHERE id = :rid FOR UPDATE"),
+                {"rid": seen["payout_request_id"]})
+        row = db.session.execute(text("""
+            SELECT id, status, payout_request_id FROM referral_commissions
+             WHERE id = :id FOR UPDATE
+        """), {"id": seen["id"]}).mappings().one()
+        if row["payout_request_id"] == seen["payout_request_id"]:
+            break
+        # Entró o salió de un retiro mientras tanto: se vuelve a empezar
+        db.session.rollback()
+    else:
+        raise RuntimeError("la comisión cambia sin parar; Google reintentará")
+
+    if row["status"] not in ("pending", "available", "in_withdrawal"):
+        if row["status"] == "paid":
+            current_app.logger.warning(
+                "reembolso de una comisión ya pagada (id=%s): no se descuenta", row["id"])
+        db.session.commit()
+        return 0
+
+    request_id = row["payout_request_id"]
+    db.session.execute(text("""
+        UPDATE referral_commissions
+           SET status = 'rejected', payout_request_id = NULL
+         WHERE id = :id
+    """), {"id": row["id"]})
+    if request_id is not None:
+        # La solicitud ya no vale lo que dice: se anula y el resto vuelve a
+        # disponible para que la pida de nuevo
+        db.session.execute(text(
+            "DELETE FROM payout_request_items WHERE commission_id = :id"),
+            {"id": row["id"]})
+        reject_payout_request(
+            request_id=int(request_id), admin_id=None,
+            reason="Google reembolsó una compra incluida en este retiro. "
+                   "Pide de nuevo tu saldo disponible.",
+            body="Una compra de un referido fue reembolsada. El resto volvió a "
+                 "Disponible: puedes pedirlo de nuevo.")
+    db.session.commit()
+    return 1
+
 
 def get_payout_totals(referrer_user_id: int, currency: str = DEFAULT_CURRENCY) -> dict:
     """
@@ -251,7 +303,8 @@ def register_referral_commission(
         db.session.rollback()
     return bool(inserted)
 
-def reject_payout_request(*, request_id: int, reason: str, admin_id: int | None) -> dict:
+def reject_payout_request(*, request_id: int, reason: str, admin_id: int | None,
+                          body: str | None = None) -> dict:
     """
     Rechaza una solicitud de retiro y revierte comisiones:
       - referral_commissions: status -> 'available' y payout_request_id = NULL
@@ -394,7 +447,7 @@ def reject_payout_request(*, request_id: int, reason: str, admin_id: int | None)
                 {
                     "uid": user_id,
                     "title": "Tu retiro fue rechazado",
-                    "body": "Hemos devuelto el dinero a Disponible.",
+                    "body": body or "Hemos devuelto el dinero a Disponible.",
                     "data": payload,
                 },
             )

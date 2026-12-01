@@ -207,7 +207,21 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     );
     if (productId == null) return;
 
-    final label = _plans.firstWhere((p) => p.$1 == productId).$2;
+    final plan = _plans.firstWhere((p) => p.$1 == productId);
+    final label = plan.$2;
+    // Un plan pagado genera comisión: se confirma el pago antes
+    if (!plan.$4) {
+      if (!mounted) return;
+      final paid = await AppDialogs.confirmPlain(
+        context: context,
+        title: '¿Seguro que ya pagó?',
+        message:
+            'Revisa que los ${plan.$3} de "${u.name}" SÍ llegaron. Si alguien '
+            'le invitó, esa persona gana comisión y no se puede deshacer.',
+        okText: 'Sí, ya pagó',
+      );
+      if (!paid) return;
+    }
     setState(() => _busyId = u.id);
     try {
       final resp = await widget.ctrl.manualGrantPro(
@@ -300,7 +314,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _detailLine('Celular', '${user['country_code'] ?? ''} ${user['phone'] ?? ''}'.trim()),
+            _detailLine(
+              'Celular',
+              '${user['country_code'] ?? ''} ${user['phone'] ?? ''}'.trim(),
+            ),
             _detailLine('Correo', '${user['email'] ?? ''}'),
             _detailLine('Código', '${user['public_code'] ?? ''}'),
             _detailLine('Rol', '${user['role'] ?? ''}'),
@@ -344,7 +361,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       const SizedBox(width: 8),
                       Text(
                         _fmtIso(r['created_at']),
-                        style: WebPalette.body(12.5, color: WebPalette.textFaint),
+                        style: WebPalette.body(
+                          12.5,
+                          color: WebPalette.textFaint,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       StatusChip(
@@ -556,7 +576,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       Flexible(
                         child: Text(
                           u.name,
-                          style: WebPalette.display(15, weight: FontWeight.w700),
+                          style: WebPalette.display(
+                            15,
+                            weight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       if (u.wins > 0) ...[
@@ -638,7 +661,11 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       flex: 3,
                     ),
                     WebColumn('Plan', (u) => CellText(_planLabel(u)), flex: 3),
-                    WebColumn('Vence', (u) => CellText(_expiryLabel(u)), flex: 2),
+                    WebColumn(
+                      'Vence',
+                      (u) => CellText(_expiryLabel(u)),
+                      flex: 2,
+                    ),
                     WebColumn(
                       'Estado',
                       (u) => StatusChip(

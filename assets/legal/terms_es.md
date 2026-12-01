@@ -74,7 +74,7 @@ Aparte de los pagos de Gold, los ingresos provienen del pago por servicios de as
 ### 3. Funcionamiento del programa de referidos
 Cada usuario registrado podrá compartir su **código o enlace de referido** con otras personas.  
 
-Cuando un nuevo usuario se registre mediante dicho enlace y **pague su suscripción mensual**, el usuario que refirió recibirá una **comisión equivalente al 40 % del valor neto** de dicha suscripción.
+Cuando un nuevo usuario se registre mediante dicho enlace y **pague su suscripción mensual**, el usuario que refirió recibirá una **comisión equivalente al 40 % del precio del plan** de dicha suscripción, por cada pago mensual efectivamente cobrado. La comisión queda retenida **3 días** antes de estar disponible.
 
 **Comisión en la modalidad Gold:** cuando un usuario referido participe en Gold y el organizador **confirme su pago**, quien lo refirió recibirá una **comisión de valor fijo en pesos** por cada reserva confirmada. El organizador define ese valor, que **puede cambiar** o no ofrecerse; aplica el vigente al momento de confirmar el pago. Las reservas pendientes o rechazadas no generan comisión. Esta comisión sigue las mismas reglas de retención, saldo mínimo y retiro de las demás comisiones.
 
@@ -89,7 +89,7 @@ Los pagos se efectuarán mediante los **canales autorizados** por la aplicación
 ### 4. Transparencia y condiciones del pago
 El usuario solo recibirá comisión por **referidos que efectivamente paguen** su suscripción o su participación en Gold.
 
-Si un pago es **reversado, anulado o reportado como fraude**, la comisión será **descontada** del saldo correspondiente.
+Si un pago es **reversado, anulado o reportado como fraude** antes de que la comisión se haya pagado, esa comisión será **anulada**, aunque ya estuviera disponible o en una solicitud de retiro (en ese caso la solicitud se anula y el resto del saldo vuelve a quedar disponible). Las comisiones **ya pagadas no se descuentan**. Las pruebas gratuitas, las compras de prueba y los cambios de plan que haga el administrador **no generan comisión**.
 
 Los ingresos generados por el programa de referidos **no constituyen salario ni relación laboral**, sino un **incentivo comercial** bajo los términos aquí establecidos.
 

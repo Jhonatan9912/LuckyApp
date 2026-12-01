@@ -56,7 +56,7 @@ def _has_pending_commissions(user_id: int) -> bool:
             SELECT 1
               FROM public.referral_commissions rc
              WHERE rc.referrer_user_id = :uid
-               AND rc.status IN ('available', 'pending')
+               AND rc.status IN ('available', 'pending', 'in_withdrawal')
              LIMIT 1
         """), {"uid": int(user_id)}).first()
         return row is not None

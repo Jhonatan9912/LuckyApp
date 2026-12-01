@@ -140,14 +140,18 @@ class _GoldAdminViewState extends State<GoldAdminView> {
   Future<void> _review(Map<String, dynamic> t, {required bool approve}) async {
     final numbers = goldNumbers(t['numbers'] as List);
     final money = goldMoney(t['amount']);
+    final referral = t['referral_preview'] as Map<String, dynamic>?;
     final confirmed = await AppDialogs.confirmPlain(
       context: context,
       title: approve
-          ? '¿Confirmas que ya pagó?'
+          ? '¿Seguro que ya pagó?'
           : '¿Seguro que quieres liberar los números?',
       message: approve
-          ? '${t['name']} pagó $money.\nLos números $numbers quedarán '
-                'reservados. Esto no se puede deshacer.'
+          ? 'Antes de confirmar, revisa que los $money de ${t['name']} SÍ '
+                'llegaron a tu cuenta.\nLos números $numbers quedarán '
+                'reservados.'
+                '${referral == null ? '' : '\n${referral['name']} ganará ${goldMoney(referral['amount'] as num)} de comisión por invitarle.'}'
+                '\nEsto NO se puede deshacer.'
           : 'Vas a rechazar a ${t['name']} ($money).\nLos números $numbers '
                 'quedarán libres para otros jugadores. Esto no se puede '
                 'deshacer.',

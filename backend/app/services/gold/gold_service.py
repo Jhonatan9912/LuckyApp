@@ -648,8 +648,22 @@ def admin_tickets(game_id: int) -> List[Dict[str, Any]]:
         WHERE t.game_id = :gid
         ORDER BY (t.status <> 'pending'), t.created_at, t.id
     """, gid=game_id)
+    commission = (get_settings() or {}).get("referral_commission")
+
+    def referral_of(r: dict) -> Optional[Dict[str, Any]]:
+        """Quién ganaría comisión si se aprueba esta reserva."""
+        if not commission or r["status"] != "pending":
+            return None
+        referrer = _referrer_of(r["user_id"])
+        if referrer is None:
+            return None
+        name = db.session.execute(text("SELECT name FROM users WHERE id = :id"),
+                                  {"id": referrer}).scalar()
+        return {"name": name or "Sin nombre", "amount": int(commission)}
+
     return [{
         **_ticket_json(r),
+        "referral_preview": referral_of(r),
         "name": r["name"] or "Sin nombre",
         "phone": r["phone"] or "",
         "code": r["public_code"] or "",

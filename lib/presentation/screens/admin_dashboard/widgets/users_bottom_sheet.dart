@@ -381,8 +381,9 @@ Future<void> _grantPro(UserRow u) async {
         ? '¿Quieres activar 30 días GRATIS (todas las cifras) para "${u.name}"?\n\n'
           'Al vencer el mes la suscripción se cancela automáticamente.'
         : '¿Quieres activar o renovar $planLabel por 30 días para "${u.name}"?\n\n'
-          'Solo debe usarse cuando el usuario pagó por fuera de Play Store.',
-    okText: 'Sí, activar',
+          'Actívalo solo si ya pagó por fuera de Play Store: si alguien le '
+          'invitó, esa persona gana comisión y no se puede deshacer.',
+    okText: isTrial ? 'Sí, activar' : 'Sí, ya pagó',
     cancelText: 'Cancelar',
     destructive: false,
     icon: isTrial ? Icons.card_giftcard : Icons.star,

@@ -118,6 +118,51 @@ def _credit_referral_if_any(*, purchaser_user_id: int, product_id: str,
         db.session.rollback()
         raise
 
+# Estados en los que el periodo vigente ya está cobrado. "CANCELED" es quien apagó
+# la renovación pero pagó este periodo. En gracia, en espera, pausada o pendiente
+# el cobro no se ha hecho.
+_PAID_STATES = ("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_CANCELED")
+
+
+def _credit_google_purchase(*, user_id: int, gp: dict, line: dict, product_id: str,
+                            purchase_token: str, expiry_dt: Optional[datetime]) -> None:
+    """
+    Comisión de una compra o renovación de Google Play: una por cada orden
+    cobrada, sobre el precio del plan. No hay comisión en pruebas (gratuitas o de
+    probadores) ni sin cobro. Los 3 días de retención empiezan al registrarla.
+    """
+    # Google informa el número de la última orden cobrada de cada renovación
+    order_id = line.get("latestSuccessfulOrderId") or gp.get("latestOrderId")
+    price_micros, currency = _price_from_catalog(product_id, default_currency="COP")
+    reason = None
+    if (gp.get("subscriptionState") or "").upper() not in _PAID_STATES:
+        reason = "not_paid_state"
+    elif not expiry_dt or expiry_dt <= _now_utc():
+        reason = "expired"
+    elif "testPurchase" in gp:
+        reason = "test_purchase"
+    elif "freeTrial" in (line.get("offerPhase") or {}):
+        reason = "free_trial"
+    elif not order_id:
+        reason = "no_order_id"
+    elif price_micros <= 0:
+        reason = "no_price_for_product"
+    if reason:
+        _log_event("referral_commission_skipped", user_id=user_id,
+                   product_id=product_id, reason=reason)
+        return
+
+    _credit_referral_if_any(
+        purchaser_user_id=int(user_id),
+        product_id=product_id,
+        purchase_token=purchase_token,
+        order_id=order_id,
+        price_amount_micros=price_micros,
+        price_currency_code=currency,
+        event_time=_now_utc(),
+    )
+
+
 @dataclass
 class SubscriptionStatus:
     user_id: Optional[int]
@@ -470,6 +515,11 @@ def manual_grant_pro(
     - Extiende días sobre la fecha de expiración actual si aún estaba activa.
     - Si el usuario tiene referidor, crea una comisión de referidos (source=manual_offline).
     """
+    # Varios toques a la vez no deben activar (ni pagar comisión) dos veces: el
+    # segundo espera aquí hasta que el primero termine
+    db.session.execute(text("SELECT pg_advisory_xact_lock(7304, :uid)"),
+                       {"uid": int(user_id)})
+
     # ⛔ Blindaje: si ya tiene PRO activa, no permitir renovarla manualmente
     cur = db.session.execute(text("""
         SELECT is_premium, expires_at
@@ -523,24 +573,6 @@ def manual_grant_pro(
     synthetic_token = f"manual-{uid}-{int(period_start.timestamp())}"
     synthetic_order_id = f"manual-{uid}-{int(expiry_dt.timestamp())}"
 
-    # ==== INTENTA CREAR COMISIÓN DE REFERIDO (si hay referidor) ====
-    if price_micros > 0:
-        try:
-            register_referral_commission(
-                referred_user_id=uid,
-                product_id=pid,
-                amount_micros=price_micros,
-                currency_code=currency,
-                purchase_token=synthetic_token,
-                order_id=synthetic_order_id,
-                source="manual_offline",
-                event_time=period_start,  # datetime aware UTC
-            )
-        except Exception:
-            # Si algo falla al crear la comisión, revertimos y propagamos error
-            db.session.rollback()
-            raise
-
     # Estado lógico: PRO activa, sin auto-renovación
     sub.status = "active"
     _set_attr(sub, ["is_premium", "is_active"], True)
@@ -559,6 +591,21 @@ def manual_grant_pro(
     _set_attr(sub, ["purchase_token"], synthetic_token)
 
     db.session.add(sub)
+    db.session.flush()
+
+    # La activación y la comisión se guardan juntas: las dos o ninguna
+    if price_micros > 0:
+        register_referral_commission(
+            referred_user_id=uid,
+            product_id=pid,
+            amount_micros=price_micros,
+            currency_code=currency,
+            purchase_token=synthetic_token,
+            order_id=synthetic_order_id,
+            source="manual_offline",
+            event_time=period_start,  # datetime aware UTC
+            commit=False,
+        )
     db.session.commit()
 
     # Opcional: maturar comisiones después de un pago manual (igual que en sync_purchase)
@@ -749,14 +796,7 @@ def sync_purchase(
     state_raw = (gp.get('subscriptionState') or '').upper()
     auto_ren = li.get('autoRenewing')  # True/False/None
 
-    # === Extraer precio/ids del line item (NECESARIO ANTES DE GUARDAR) ===
-    price = (li.get('price') or {})
-    price_micros = int(price.get('priceMicros') or 0)
-    currency      = price.get('currency') or "COP"
     product_id_gp = li.get('productId') or (gp.get('latestOrder') or {}).get('productId') or ""
-    order_id      = gp.get('latestOrderId') or (gp.get('latestOrder') or {}).get('orderId')
-    event_time_raw = li.get('startTime') or li.get('startTimeMillis') or gp.get('startTime')
-    event_time_dt  = _parse_gp_time(event_time_raw)
 
     status_str, is_premium_flag = _decide_status(state_raw, auto_ren, expiry_dt)
 
@@ -773,33 +813,10 @@ def sync_purchase(
         sub.purchase_token = purchase_token or getattr(sub, "purchase_token", None)
     _set_attr(sub, ["last_sync_at"], _now_utc())
 
-    # === OVERRIDE 100% CONTROLADO POR ENV PARA PRUEBAS ===
-    env = (os.getenv('ENV', '') or '').lower()
-    force_override = os.getenv('FORCE_TEST_PRICE', '0') == '1'
-    test_price_micros = int(os.getenv('TEST_PRICE_MICROS', '0') or 0)
-    test_currency = os.getenv('TEST_PRICE_CURRENCY', 'COP') or 'COP'
-
-    # Si estás en dev/sandbox o si pides override explícito, y hay precio de prueba:
-    if (env in ('dev', 'sandbox', 'staging') or force_override) and test_price_micros > 0:
-        price_micros = test_price_micros
-        currency = test_currency
-        _log_event("test_price_override",
-                env=env, forced=bool(force_override),
-                price_micros=price_micros, currency=currency)
-
-    # Acredita comisión SOLO si hay usuario válido y el periodo está vigente
-    if user_id and expiry_dt and expiry_dt > now:
-        _credit_referral_if_any(
-            purchaser_user_id=int(user_id),
-            product_id=product_id_gp,
-            purchase_token=purchase_token,
-            order_id=order_id,
-            price_amount_micros=price_micros,
-            price_currency_code=currency,
-            event_time=event_time_dt,  # ✅ datetime
-        )
-
-
+    if user_id:
+        _credit_google_purchase(
+            user_id=int(user_id), gp=gp, line=li, product_id=product_id_gp,
+            purchase_token=purchase_token, expiry_dt=expiry_dt)
 
     sub.last_purchase_id = purchase_id or getattr(sub, "last_purchase_id", None)
     sub.last_product_id = product_id_gp or product_id or getattr(sub, "last_product_id", None)
@@ -831,7 +848,8 @@ def sync_purchase(
     }
 
 def rtdn_handle(purchase_token: str, package_name: str | None = None,
-                notification_type: int | str | None = None, trusted: bool = False) -> Dict[str, Any]:
+                notification_type: int | str | None = None, trusted: bool = False,
+                voided_order_id: str | None = None) -> Dict[str, Any]:
     """Maneja una notificación en tiempo real (RTDN)."""
     RTDN_RCVD.inc()
     _log_event("rtdn_received", package_name=package_name, notification_type=notification_type, trusted=trusted)
@@ -842,16 +860,18 @@ def rtdn_handle(purchase_token: str, package_name: str | None = None,
     except Exception:
         code = None
 
-    if code == 12 and trusted:  # REVOKED / Refund (solo si Pub/Sub viene verificado)
+    # Revocada (12) o compra anulada: solo si Pub/Sub viene verificado
+    if (code == 12 or voided_order_id) and trusted:
         try:
             from app.services.referrals.payouts_service import reject_commissions_for_token
-            rejected = reject_commissions_for_token(purchase_token)
+            rejected = reject_commissions_for_token(purchase_token, voided_order_id)
             _log_event("rtdn_refund_rejected", purchase_token=purchase_token, rejected=rejected)
             return {"ok": True, "refund": True, "rejected": rejected}
         except Exception as e:
+            db.session.rollback()
             RTDN_ERR.inc()
             _log_event("rtdn_refund_err", purchase_token=purchase_token, err=str(e))
-            # devolvemos 200 desde routes para que Pub/Sub no reintente infinito
+            # La ruta responde con error para que Google vuelva a enviarlo
             return {"ok": False, "refund": True, "err": str(e)}
 
     # 🔁 Para cualquier otro tipo, seguimos con la reconciliación normal
@@ -962,43 +982,11 @@ def reconcile_subscriptions(batch_size: int = 100, days_ahead: int = 2) -> Dict[
             sub.auto_renewing = bool(auto_ren) if auto_ren is not None else False
             _set_attr(sub, ["last_sync_at"], _now_utc())
 
-                     # === CREDITO DE COMISIÓN EN RECONCILIACIÓN (PEGAR DEBAJO DE sub.auto_renewing = ...) ===
-            price = (li.get('price') or {})
-            price_micros = int(price.get('priceMicros') or 0)
-            currency      = price.get('currency') or "COP"
             product_id_gp = li.get('productId') or (gp.get('latestOrder') or {}).get('productId') or ""
-            order_id      = gp.get('latestOrderId') or (gp.get('latestOrder') or {}).get('orderId')
-            event_time_raw = li.get('startTime') or li.get('startTimeMillis') or gp.get('startTime')
-            event_time_dt = _parse_gp_time(event_time_raw)
-            
-            # === OVERRIDE 100% CONTROLADO POR ENV PARA PRUEBAS ===
-            env = (os.getenv('ENV', '') or '').lower()
-            force_override = os.getenv('FORCE_TEST_PRICE', '0') == '1'
-            test_price_micros = int(os.getenv('TEST_PRICE_MICROS', '0') or 0)
-            test_currency = os.getenv('TEST_PRICE_CURRENCY', 'COP') or 'COP'
-
-            # Si estás en dev/sandbox o si pides override explícito, y hay precio de prueba:
-            if (env in ('dev', 'sandbox', 'staging') or force_override) and test_price_micros > 0:
-                price_micros = test_price_micros
-                currency = test_currency
-                _log_event("test_price_override",
-                        env=env, forced=bool(force_override),
-                        price_micros=price_micros, currency=currency)
-
-            # -----------------------------------------------
-
-            if sub.user_id and expiry_dt and expiry_dt > now:
-                _credit_referral_if_any(
-                    purchaser_user_id=int(sub.user_id),
-                    product_id=product_id_gp,
-                    purchase_token=token,
-                    order_id=order_id,
-                    price_amount_micros=price_micros,
-                    price_currency_code=currency,
-                    event_time=event_time_dt,  # ✅ datetime
-                )
-
-
+            if sub.user_id:
+                _credit_google_purchase(
+                    user_id=int(sub.user_id), gp=gp, line=li, product_id=product_id_gp,
+                    purchase_token=token, expiry_dt=expiry_dt)
 
             db.session.add(sub)
             updated += 1
@@ -1090,6 +1078,12 @@ def backfill_commissions(limit: int = 1000) -> Dict[str, Any]:
             order_id = getattr(sub, "last_purchase_id", None) or f"backfill-{sub.id}"
             event_time = getattr(sub, "current_period_start", None)
             event_time = _to_aware_utc(event_time)
+
+            if db.session.execute(text(
+                "SELECT 1 FROM referral_commissions WHERE referred_user_id = :u "
+                "AND purchase_token = :t LIMIT 1"), {"u": user_id, "t": token}).first():
+                skipped += 1
+                continue
 
             ok = register_referral_commission(
                 referred_user_id=user_id,

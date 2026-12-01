@@ -273,7 +273,7 @@ def _delete_blockers(uid: int) -> list[str]:
         SELECT 1 FROM referral_commissions
         WHERE referrer_user_id = :uid
           AND status IN ('available', 'requested', 'pending', 'grace', 'hold',
-                         'approved', 'accrued')
+                         'approved', 'accrued', 'in_withdrawal')
         LIMIT 1
     """, uid):
         reasons.append("tiene comisiones de referidos por pagar")

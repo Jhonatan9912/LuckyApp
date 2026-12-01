@@ -291,6 +291,12 @@ def rtdn_push():
         sn = j.get("subscriptionNotification") or {}
         purchase_token = sn.get("purchaseToken") or j.get("purchaseToken")
         notif_type = sn.get("notificationType") or j.get("notificationType")
+        # Reembolso de una compra (p. ej. hecho desde Play Console)
+        voided = j.get("voidedPurchaseNotification") or {}
+        voided_order_id = None
+        if voided.get("productType") in (1, "1"):  # 1 = suscripción
+            voided_order_id = voided.get("orderId")
+            purchase_token = voided.get("purchaseToken") or purchase_token
 
     except Exception:
         # No reintentes infinito: 200 con motivo
@@ -306,7 +312,11 @@ def rtdn_push():
             package_name=package_name,
             notification_type=notif_type,
             trusted=verified,
+            voided_order_id=voided_order_id,
         )
+        if out.get("refund") and not out.get("ok"):
+            # Un reembolso sin aplicar no puede darse por recibido
+            return jsonify({"ok": False, "code": "REFUND_NOT_APPLIED"}), 500
         return jsonify({"ok": bool(out.get("ok", True))}), 200
     except Exception:
         current_app.logger.exception("rtdn_handle failed")
