@@ -1,3 +1,4 @@
+import 'package:base_app/gold/gold_lists.dart';
 // lib/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -372,7 +373,8 @@ Future<List<Map<String, dynamic>>> loadAllGames({
       json.decode(res.body) as Map<String, dynamic>;
   final List items = (body['items'] as List?) ?? const [];
 
-  return items.map<Map<String, dynamic>>((e) {
+  final gold = await goldGameMaps(q: q);
+  return gold + items.map<Map<String, dynamic>>((e) {
     final m = Map<String, dynamic>.from(e as Map);
     return {
       'id': m['id'],
@@ -420,7 +422,8 @@ Future<List<Map<String, dynamic>>> loadAllGames({
 
     final Map<String, dynamic> body =
         json.decode(res.body) as Map<String, dynamic>;
-    return (body['total'] as num?)?.toInt() ?? 0;
+    return ((body['total'] as num?)?.toInt() ?? 0) +
+        (await goldGameMaps(q: q)).length;
   }
 
   /// Catálogo de loterías para el select: GET /api/admin/games/lotteries
@@ -621,7 +624,8 @@ return GameRow(
       json.decode(res.body) as Map<String, dynamic>;
   final List items = (body['items'] as List?) ?? const [];
 
- return items.map<Map<String, dynamic>>((e) {
+ final gold = await goldPlayerMaps(q: q, state: state);
+ return gold + items.map<Map<String, dynamic>>((e) {
   final m = Map<String, dynamic>.from(e as Map);
   final nums = (m['numbers'] as List? ?? const [])
       .map((x) => x?.toString() ?? '')
@@ -676,7 +680,8 @@ Future<int> countAllPlayers({
 
   final Map<String, dynamic> body =
       json.decode(res.body) as Map<String, dynamic>;
-  return (body['total'] as num?)?.toInt() ?? 0;
+  return ((body['total'] as num?)?.toInt() ?? 0) +
+      (await goldPlayerMaps(q: q, state: state)).length;
 }
 
   /// DELETE: elimina TODAS las balotas del jugador (userId) en ese juego (gameId)

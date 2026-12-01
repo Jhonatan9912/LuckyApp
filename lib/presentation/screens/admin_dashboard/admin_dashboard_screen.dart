@@ -189,6 +189,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   stateId:
                       m['state_id'] == null ? null : toInt(m['state_id']),
                   digits: toInt(m['digits'] ?? 3),
+                  goldResult: m['gold_result'] as String?,
                 ),
               )
               .toList();
@@ -238,6 +239,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               playedTime: (m['played_time'] ?? '').toString(),
               numbers: nums,
               digits: playerDigits,
+              goldStatus: m['gold_status'] as String?,
             );
           }).toList();
         },

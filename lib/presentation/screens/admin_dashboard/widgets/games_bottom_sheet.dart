@@ -40,6 +40,14 @@ class GamesBottomSheet extends StatefulWidget {
 
 class _GamesBottomSheetState extends State<GamesBottomSheet> {
   int? _mode; // filtro de modalidad; 0 = Gold
+
+  void _setMode(int? value) {
+    // Al volver de Gold se recarga: allí pudo cambiar el sorteo o el ganador
+    final fromGold = _mode == 0 && value != 0;
+    setState(() => _mode = value);
+    if (fromGold) _refresh();
+  }
+
   List<GameRow> _all = [];
   String _q = '';
   bool _loading = true;
@@ -480,7 +488,8 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
         ? byMode
         : byMode.where((g) {
             final q = _q.toLowerCase();
-            return g.lotteryName.toLowerCase().contains(q) ||
+            return g.label.toLowerCase().contains(q) ||
+                g.lotteryName.toLowerCase().contains(q) ||
                 '${g.id}'.contains(q) ||
                 g.playedDate.contains(_q) ||
                 g.playedTime.contains(_q) ||
@@ -533,18 +542,18 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                 children: [
                   for (final (value, label) in const [
                     (null, 'Todos'),
+                    (0, 'Gold'),
                     (2, '2 cifras'),
                     (3, '3 cifras'),
                     (4, '4 cifras'),
                     (5, 'Quinta'),
-                    (0, 'Gold'),
                   ])
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: Text(label),
                         selected: _mode == value,
-                        onSelected: (_) => setState(() => _mode = value),
+                        onSelected: (_) => _setMode(value),
                       ),
                     ),
                 ],
@@ -600,7 +609,7 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                                       const EdgeInsets.only(right: 4),
                                   leading: const Icon(Icons.casino),
                                   title: Text(
-                                    'Juego #${g.id}',
+                                    g.label,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -638,7 +647,9 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                                                       FontWeight.w600),
                                             ),
                                             TextSpan(
-                                              text: g.digits == 5
+                                              text: g.isGold
+                                                  ? 'Gold'
+                                                  : g.digits == 5
                                                   ? 'Quinta (5 cifras)'
                                                   : g.digits == 4
                                                       ? '4 cifras'
@@ -722,7 +733,11 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                                                     FontWeight.w600,
                                               ),
                                             ),
-                                            g.winningNumber == null
+                                            g.isGold
+                                                ? TextSpan(
+                                                    text: g.goldResult ?? '—',
+                                                  )
+                                                : g.winningNumber == null
                                                 ? const TextSpan(text: '—')
                                                 : gameNumberSpan(
                                                     formatGameNumber(
@@ -733,9 +748,23 @@ class _GamesBottomSheetState extends State<GamesBottomSheet> {
                                           ],
                                         ),
                                       ),
+                                      if (g.isGold)
+                                        TextButton.icon(
+                                          style: TextButton.styleFrom(
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.open_in_new_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text(
+                                            'Gestionar en Gold',
+                                          ),
+                                          onPressed: () => _setMode(0),
+                                        ),
                                     ],
                                   ),
-                                  trailing: FittedBox(
+                                  trailing: g.isGold ? null : FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -809,8 +838,15 @@ class GameRow {
   final int? winningNumber;
   final int? stateId;
 
-  /// 3 o 4 cifras
+  /// 2 a 5 cifras; 0 = Gold. En Gold el [id] va en negativo para que nunca se
+  /// confunda con un juego de cifras.
   final int digits;
+
+  /// Números ganadores de Gold ya publicados.
+  final String? goldResult;
+
+  bool get isGold => digits == 0;
+  String get label => isGold ? 'Gold #${-id}' : 'Juego #$id';
 
   const GameRow({
     required this.id,
@@ -821,6 +857,7 @@ class GameRow {
     required this.digits,
     this.winningNumber,
     this.stateId,
+    this.goldResult,
   });
 
   GameRow copyWith({
@@ -842,6 +879,7 @@ class GameRow {
       winningNumber: winningNumber ?? this.winningNumber,
       stateId: stateId ?? this.stateId,
       digits: digits ?? this.digits,
+      goldResult: goldResult,
     );
   }
 }

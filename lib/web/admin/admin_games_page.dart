@@ -76,6 +76,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                     : _toInt(m['winning_number']),
                 stateId: m['state_id'] == null ? null : _toInt(m['state_id']),
                 digits: _toInt(m['digits'] ?? 3),
+                goldResult: m['gold_result'] as String?,
               ),
             )
             .toList();
@@ -117,14 +118,26 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
       };
       if (!ok) return false;
       if (q.isEmpty) return true;
-      return g.lotteryName.toLowerCase().contains(q) ||
+      return g.label.toLowerCase().contains(q) ||
+          g.lotteryName.toLowerCase().contains(q) ||
           '${g.id}'.contains(q) ||
           g.playedDate.contains(q) ||
           (g.winningNumber != null && '${g.winningNumber}'.contains(q));
     }).toList();
   }
 
-  String _mode(int d) => d == 5 ? 'Quinta' : '$d cifras';
+  String _mode(int d) => d == _gold
+      ? 'Gold'
+      : d == 5
+      ? 'Quinta'
+      : '$d cifras';
+
+  void _setMode(int? value) {
+    final fromGold = _mode_ == _gold && value != _gold;
+    setState(() => _mode_ = value);
+    // En Gold pudo cambiar el sorteo o el ganador
+    if (fromGold) _load();
+  }
 
   Widget _stateChip(GameRow g) {
     if (g.winningNumber != null) {
@@ -143,6 +156,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
   // ───────────── Editar ─────────────
 
   Future<void> _edit(GameRow g) async {
+    if (g.isGold) return _setMode(_gold);
     if (_isLocked(g)) {
       await WebAlerts.dialog(
         title: 'Edición bloqueada',
@@ -420,7 +434,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
 
     return WebPage(
       children: [
-        // Los totales de arriba son de los juegos de cifras
+        // Los totales de arriba incluyen Gold; en su vista no se muestran
         if (_mode_ != _gold)
           ResponsiveGrid(
             minItemWidth: 200,
@@ -471,14 +485,14 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                 child: WebSegmented<int?>(
                   options: const [
                     (null, 'Todas'),
+                    (_gold, 'Gold'),
                     (2, '2 cifras'),
                     (3, '3 cifras'),
                     (4, '4 cifras'),
                     (5, 'Quinta'),
-                    (_gold, 'Gold'),
                   ],
                   value: _mode_,
-                  onChanged: (v) => setState(() => _mode_ = v),
+                  onChanged: _setMode,
                 ),
               ),
               const SizedBox(height: 12),
@@ -521,30 +535,41 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                     rows: rows,
                     onRowTap: _edit,
                     mobileTitle: (g) => Text(
-                      'Juego #${g.id}',
+                      g.label,
                       style: WebPalette.display(15, weight: FontWeight.w700),
                     ),
                     trailing: (g) => RowActions(
                       busy: _busyId == g.id,
                       actions: [
-                        RowAction(
-                          Icons.edit_calendar_outlined,
-                          'Programar / editar',
-                          () => _edit(g),
-                          enabled: !_isLocked(g),
-                        ),
-                        RowAction(
-                          Icons.delete_outline_rounded,
-                          'Eliminar',
-                          () => _delete(g),
-                          danger: true,
-                        ),
+                        if (g.isGold)
+                          RowAction(
+                            Icons.open_in_new_rounded,
+                            'Gestionar en Gold',
+                            () => _setMode(_gold),
+                          )
+                        else ...[
+                          RowAction(
+                            Icons.edit_calendar_outlined,
+                            'Programar / editar',
+                            () => _edit(g),
+                            enabled: !_isLocked(g),
+                          ),
+                          RowAction(
+                            Icons.delete_outline_rounded,
+                            'Eliminar',
+                            () => _delete(g),
+                            danger: true,
+                          ),
+                        ],
                       ],
                     ),
                     columns: [
                       WebColumn(
                         'Juego',
-                        (g) => CellText('#${g.id}', strong: true),
+                        (g) => CellText(
+                          g.isGold ? g.label : '#${g.id}',
+                          strong: true,
+                        ),
                         flex: 1,
                       ),
                       WebColumn(
@@ -577,7 +602,9 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                       WebColumn(
                         'Ganador',
                         (g) => CellText(
-                          g.winningNumber == null
+                          g.isGold
+                              ? g.goldResult ?? '—'
+                              : g.winningNumber == null
                               ? '—'
                               : formatGameNumber(g.winningNumber!, g.digits),
                           mono: true,

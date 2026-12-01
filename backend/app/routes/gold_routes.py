@@ -64,7 +64,7 @@ def state():
 def reserve():
     data = _body()
     result = gold.reserve(int(get_jwt_identity()), data.get("numbers"),
-                          data.get("total"), data.get("prize"))
+                          data.get("total"), data.get("prize"), data.get("prizes"))
     return jsonify({"ok": True, "data": result})
 
 
@@ -86,6 +86,15 @@ def update_settings():
 @_handled
 def games():
     return jsonify({"ok": True, "items": gold.admin_games()})
+
+
+@admin_gold_bp.get("/participations")
+@_handled
+def participations():
+    state_filter = request.args.get("state") or "active"
+    if state_filter not in ("active", "historical"):
+        raise gold.GoldError("INVALID", "Filtro inválido.")
+    return jsonify({"ok": True, "items": gold.admin_participations(state_filter)})
 
 
 @admin_gold_bp.get("/games/<int:game_id>/tickets")
@@ -111,7 +120,12 @@ def schedule(game_id: int):
 @admin_gold_bp.post("/games/<int:game_id>/winner")
 @_handled
 def winner(game_id: int):
-    result = gold.set_winner(game_id, _body().get("winning_number"))
+    body = _body()
+    numbers = body.get("winning_numbers")
+    # Las versiones anteriores envían uno solo: sirve si el juego tiene un premio
+    if numbers is None and body.get("winning_number") is not None:
+        numbers = [body["winning_number"]]
+    result = gold.set_winner(game_id, numbers)
     return jsonify({"ok": True, "data": result})
 
 

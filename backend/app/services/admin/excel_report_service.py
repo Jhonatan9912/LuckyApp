@@ -19,7 +19,8 @@ from openpyxl.utils import get_column_letter
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    game_mode, now_text, pending_title, thousands, winners_text,
+    game_mode, is_winning, now_text, pending_title, thousands, winners_text,
+    winning_title, game_name,
 )
 
 _NAVY, _GOLD = "14213D", "D4AF37"
@@ -167,7 +168,7 @@ def _paint_numbers(ws, row: int, first_column: int, player, detail) -> None:
     for offset, number in enumerate(player["numbers"][:5]):
         cell = ws.cell(row=row, column=first_column + offset)
         cell.font = _BOLD
-        if number == detail["game"]["winning_number"]:
+        if is_winning(detail["game"], number):
             cell.fill = _WINNER_FILL
         elif detail["stats"]["uses"].get(number, 0) > 1:
             cell.fill = _REPEAT_FILL
@@ -215,7 +216,7 @@ def _game_info(ws, detail) -> int:
         ("Vuelta al cerrar" if game["closed"] else "Vuelta actual", detail["current"]),
         ("Números repetidos", stats["repeated"]),
         ("Máximo de veces de un número", stats["max_times"]),
-        ("Número ganador", detail["winning"] or "Pendiente"),
+        (winning_title(game), detail["winning"] or "Pendiente"),
         ("Ganadores", winners_text(detail) or "Pendiente"),
         *game.get("extra", []),
     ]
@@ -232,7 +233,9 @@ def _game_info(ws, detail) -> int:
 def _game_sheet(ws, detail) -> None:
     game, stats = detail["game"], detail["stats"]
     digits = game["digits"]
-    _banner(ws, f"Juego #{game['id']} · {game_mode(game)} · {game['status']}",
+    _banner(ws, f"Gold #{game['id']} · {game['status']}"
+            if game_name(game) == game_mode(game) else
+            f"{game_name(game)} #{game['id']} · {game_mode(game)} · {game['status']}",
             "Naranja: número repetido. Verde: ganador.", _LAST_COLUMN)
     row = _game_info(ws, detail)
 
@@ -279,7 +282,7 @@ def _game_sheet(ws, detail) -> None:
           _HEADER_ALIGN)
     for number, holders in detail["holders"]:
         row += 1
-        fill = (_WINNER_FILL if number == game["winning_number"]
+        fill = (_WINNER_FILL if is_winning(game, number)
                 else _REPEAT_FILL if len(holders) > 1
                 else _ZEBRA_FILL if row % 2 else None)
         _put(ws, row, 1, fmt_number(number, digits), fill, _BOLD, _CENTER)
@@ -314,7 +317,9 @@ def build_excel_report(
 ) -> bytes:
     wb = openpyxl.Workbook()
     # "Pago" en Gold; en los demás juegos, el plan del jugador
-    plan_header = games[0].get("plan_header", "Plan actual") if games else "Plan actual"
+    headers = {g.get("plan_header", "Plan actual") for g in games}
+    plan_header = ("Plan o pago" if len(headers) > 1
+                   else next(iter(headers), "Plan actual"))
     summary = wb.active
     summary.title = "Resumen"
 
@@ -324,13 +329,15 @@ def build_excel_report(
         ["Juego", "Modalidad", "Estado", "Vuelta", "Números que salieron",
          "De un total de", "Faltan", "Estado de la vuelta"],
         [10, 14, 24, 10, 22, 16, 12, 24], "No hay vueltas que mostrar.")
+    gold = any("prize_text" in g for g in games)
     winners = _ListSheet(
         wb, "Ganadores", "Ganadores",
         "Solo juegos cerrados.",
         ["Juego", "Modalidad", "Lotería", "Fecha sorteo", "Número ganador",
          "Jugador", "Teléfono", "Código", plan_header, *_NUMBER_HEADERS,
-         "Reservó"],
-        [10, 14, 22, 14, 14, 32, 15, 14, 28, 11, 11, 11, 11, 11, 22],
+         "Reservó", *(["Premios que ganó"] if gold else [])],
+        [10, 14, 22, 14, 22 if gold else 14, 32, 15, 14, 28, 11, 11, 11, 11, 11, 22,
+         *([60] if gold else [])],
         "No hay juegos cerrados en esta selección.")
     everyone = _ListSheet(
         wb, "Jugadores", "Todos los jugadores",
@@ -356,9 +363,8 @@ def build_excel_report(
         "Máx. veces un número", "Número ganador", "Cantidad ganadores",
         "Ganadores", "Primera reserva", "Última reserva",
     ]
-    has_prize = bool(games) and "prize_text" in games[0]
-    if has_prize:
-        summary_headers.append("Premio")
+    if gold:
+        summary_headers.append("Premios")
     generated = f"{now_text()} (Colombia)"
     hint = ("Toca el número de un juego para ver su detalle." if full else
             "Reporte resumido: en las demás hojas puedes filtrar por juego, jugador "
@@ -371,7 +377,7 @@ def build_excel_report(
         detail = load(conn, game)
         stats = detail["stats"]
         digits, mode = game["digits"], game_mode(game)
-        sheet_name = f"Juego {game['id']}"
+        sheet_name = f"{game_name(game)} {game['id']}"
 
         summary_row += 1
         _write_row(summary, summary_row, [
@@ -383,12 +389,13 @@ def build_excel_report(
             len(detail["winners"]) if game["closed"] else "-",
             winners_text(detail) or "Pendiente", game["first_reserved_at"],
             game["last_reserved_at"],
-            *([game["prize_text"]] if has_prize else []),
+            *([game.get("prize_text", "-")] if gold else []),
         ])
-        for column in (10, 16):  # textos largos: en varias líneas
+        # textos largos: en varias líneas
+        for column in (10, 14, 16, *([19] if gold else [])):
             summary.cell(row=summary_row, column=column).alignment = _WRAP
         summary.row_dimensions[summary_row].height = max(
-            32, 15 * (1 + len(winners_text(detail)) // 40))
+            48 if gold else 32, 15 * (1 + len(winners_text(detail)) // 40))
         if full:
             link = summary.cell(row=summary_row, column=1)
             link.hyperlink = f"#'{sheet_name}'!A1"
@@ -404,10 +411,16 @@ def build_excel_report(
                       game["date"] or "-", detail["winning"]]
             for p in detail["winners"]:
                 winners.add(common + [p["name"], p["phone"], p["code"], p["plan"],
-                                      *_numbers_cells(p, digits), p["reserved_at"]],
+                                      *_numbers_cells(p, digits), p["reserved_at"],
+                                      *([p.get("award", "")] if gold else [])],
                             fill=_WINNER_FILL)
+                if gold:
+                    for column in (5, len(common) + 11):
+                        winners.ws.cell(row=winners.row,
+                                        column=column).alignment = _WRAP
+                    _fit_height(winners.ws, winners.row, p.get("award", ""), 55)
             if not detail["winners"]:
-                winners.add(common + ["Nadie tenía el número ganador"])
+                winners.add(common + ["Nadie tenía un número ganador"])
 
         for p in detail["players"]:
             everyone.add([
@@ -420,7 +433,7 @@ def build_excel_report(
             _paint_numbers(everyone.ws, everyone.row, 10, p, detail)
 
         for number, holders in detail["holders"]:
-            won = number == game["winning_number"]
+            won = is_winning(game, number)
             repeated = len(holders) > 1
             for turn, p in enumerate(holders, 1):
                 result = ("GANÓ" if won else "No ganó") if game["closed"] else "En juego"
@@ -440,7 +453,7 @@ def build_excel_report(
                                f"{summary_row}")
     summary.freeze_panes = "B5"
     _setup(summary, [10, 14, 20, 20, 14, 12, 12, 14, 12, 38, 14, 14, 14, 14, 14,
-                     44, 22, 22, 18], _NAVY, 4)
+                     44, 22, 22, 24], _NAVY, 4)
     for sheet in (rounds, winners, everyone, by_number):
         sheet.finish()
 

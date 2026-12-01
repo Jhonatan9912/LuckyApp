@@ -159,11 +159,11 @@ class PlayerModeBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const options = [
+      (gold, 'Gold'),
       (2, '2 cifras'),
       (3, '3 cifras'),
       (4, '4 cifras'),
       (5, 'Quinta'),
-      (gold, 'Gold'),
     ];
     return Wrap(
       spacing: 16,

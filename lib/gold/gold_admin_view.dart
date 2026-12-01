@@ -13,7 +13,7 @@ import 'gold_widgets.dart';
 enum _Tab {
   players('Jugadores'),
   games('Juegos'),
-  payment('Premio, valor y pago');
+  payment('Premios, valor y pago');
 
   final String label;
   const _Tab(this.label);
@@ -21,9 +21,14 @@ enum _Tab {
 
 enum GoldSection { players, games }
 
+const goldPrizeKeys = ['prize', 'prize2', 'prize3'];
+
 class GoldAdminView extends StatefulWidget {
   final GoldApi? api;
   final GoldSection section;
+
+  /// Juego que se muestra al abrir Jugadores (si no, el abierto).
+  final int? initialGameId;
 
   /// true cuando la pantalla que la contiene ya se desplaza (panel web).
   final bool embedded;
@@ -32,6 +37,7 @@ class GoldAdminView extends StatefulWidget {
     super.key,
     required this.section,
     this.api,
+    this.initialGameId,
     this.embedded = false,
     this.scrollController,
   });
@@ -51,7 +57,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
   List<Map<String, dynamic>>? _games;
   List<Map<String, dynamic>> _tickets = const [];
   Map<String, dynamic>? _settings;
-  int? _gameId;
+  late int? _gameId = widget.initialGameId;
   String _query = '';
   String? _error;
   bool _busy = false;
@@ -176,18 +182,28 @@ class _GoldAdminViewState extends State<GoldAdminView> {
   }
 
   Future<void> _winner(Map<String, dynamic> game) async {
-    final number = await showDialog<int>(
+    final prizes = goldPrizes(game);
+    if (prizes.isEmpty) {
+      _toast('Primero configura el premio en Premios, valor y pago.');
+      return;
+    }
+    final numbers = await showDialog<List<int>>(
       context: context,
-      builder: (_) => const _WinnerDialog(),
+      builder: (_) => _WinnerDialog(prizes),
     );
-    if (number == null || !mounted) return;
+    if (numbers == null || !mounted) return;
+    final single = numbers.length == 1;
+    final listed = [
+      for (var i = 0; i < numbers.length; i++)
+        '${single ? 'Número ganador' : goldPlaces[i]}: '
+            '${goldNumber(numbers[i])} (${goldMoney(prizes[i])})',
+    ].join('\n');
     final confirmed = await AppDialogs.confirmPlain(
       context: context,
-      title: '¿Publicar el ganador?',
+      title: single ? '¿Publicar el ganador?' : '¿Publicar los ganadores?',
       message:
-          'Gold #${game['id']}: número ganador ${goldNumber(number)}.\nEl juego '
-          'se cierra, se avisa a los jugadores y se abre uno nuevo. Esto no se '
-          'puede deshacer.',
+          'Gold #${game['id']}\n$listed\nEl juego se cierra, se avisa a los '
+          'jugadores y se abre uno nuevo. Esto no se puede deshacer.',
       okText: 'Sí, publicar',
       destructive: true,
       icon: Icons.emoji_events_outlined,
@@ -195,15 +211,21 @@ class _GoldAdminViewState extends State<GoldAdminView> {
     if (!confirmed || !mounted) return;
     Map<String, dynamic>? result;
     await _run(() async {
-      result = await _api.setWinner(game['id'] as int, number);
-    }, 'Ganador publicado');
+      result = await _api.setWinners(game['id'] as int, numbers);
+    }, 'Ganadores publicados');
     if (result == null || !mounted) return;
+    final byPlace = result!['winners_by_place'] as List;
+    final detail = [
+      if (byPlace.length > 1)
+        for (var i = 0; i < byPlace.length; i++)
+          '${goldPlaces[i]}: ${byPlace[i]} ganador(es)',
+    ].join('\n');
     await AppDialogs.success(
       context: context,
-      title: 'Ganador publicado',
+      title: 'Ganadores publicados',
       message:
-          'Ganadores: ${result!['winners']}. Descarga el reporte del juego '
-          'para ver sus datos.',
+          'Jugadores ganadores: ${result!['winners']}\n$detail\nEn Jugadores '
+          'ves cuánto ganó cada uno.',
       okText: 'OK',
     );
   }
@@ -220,7 +242,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
             title: 'Gold #${g['id']}',
             detail: [
               g['closed'] == true
-                  ? 'Cerrado, ganó el ${goldNumber(g['winning_number'])}'
+                  ? 'Cerrado, ganó ${goldWinningText(g)}'
                   : 'Activo',
               '${g['pending'] + g['approved']} reservas',
               goldSchedule(g),
@@ -291,12 +313,12 @@ class _GoldAdminViewState extends State<GoldAdminView> {
               ],
             ),
             const SizedBox(height: 12),
-            if (_settings == null && _tab != _Tab.payment) ...[
+            if (_settings?['prize'] == null && _tab != _Tab.payment) ...[
               const GoldBox(
                 tint: goldOrange,
                 child: Text(
                   'Gold aún no está disponible para los jugadores. Configura '
-                  'el premio, el valor y los datos de pago en Juegos → Gold.',
+                  'los premios, el valor y los datos de pago en Juegos → Gold.',
                 ),
               ),
               const SizedBox(height: 12),
@@ -417,6 +439,12 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                       ),
                   ],
                 ),
+                if (t['won'] == true)
+                  for (final line in goldHitLines(t))
+                    Text(
+                      line,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                 Text(
                   [
                     t['phone'],
@@ -504,8 +532,9 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                 Text(goldSchedule(g)),
                 if (g['closed'] == true)
                   Text(
-                    'Ganó el ${goldNumber(g['winning_number'])} · '
-                    'Ganadores: ${g['winners']}',
+                    '${goldWinning(g).length > 1 ? 'Números ganadores' : 'Número ganador'}: '
+                    '${goldWinningText(g)}\n'
+                    'Jugadores ganadores: ${g['winners']}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 const SizedBox(height: 8),
@@ -523,7 +552,11 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.emoji_events_outlined),
-                        label: const Text('Publicar ganador'),
+                        label: Text(
+                          goldPrizes(g).length == 1
+                              ? 'Publicar ganador'
+                              : 'Publicar ganadores',
+                        ),
                         onPressed: _busy || g['pending'] > 0
                             ? null
                             : () => _winner(g),
@@ -535,7 +568,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
-                      'Para publicar el ganador, primero aprueba o rechaza los '
+                      'Para publicar los ganadores, primero aprueba o rechaza los '
                       'pagos pendientes.',
                       style: TextStyle(
                         color: goldOrange,
@@ -578,7 +611,11 @@ class _Totals extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        if (game['prize'] != null) item('Premio', goldMoney(game['prize'])),
+        for (var i = 0; i < goldPrizes(game).length; i++)
+          item(
+            goldPrizes(game).length == 1 ? 'Premio' : goldPlaces[i],
+            goldMoney(goldPrizes(game)[i]),
+          ),
         item('Pendientes', '${game['pending']}'),
         item('Pagadas', '${game['approved']}'),
         item('Rechazadas', '${game['rejected']}'),
@@ -745,36 +782,69 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
   }
 }
 
+/// Un número ganador por cada premio del juego.
 class _WinnerDialog extends StatefulWidget {
-  const _WinnerDialog();
+  final List<int> prizes;
+  const _WinnerDialog(this.prizes);
 
   @override
   State<_WinnerDialog> createState() => _WinnerDialogState();
 }
 
 class _WinnerDialogState extends State<_WinnerDialog> {
-  final _number = TextEditingController();
+  late final _fields = [for (final _ in widget.prizes) TextEditingController()];
 
   @override
   void dispose() {
-    _number.dispose();
+    for (final c in _fields) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final value = RegExp(r'^\d{1,2}$').hasMatch(_number.text)
-        ? int.parse(_number.text)
-        : null;
+    final count = widget.prizes.length;
+    final values = [
+      for (final c in _fields)
+        if (RegExp(r'^\d{1,2}$').hasMatch(c.text)) int.parse(c.text),
+    ];
     return AlertDialog(
-      title: const Text('Número ganador'),
-      content: TextField(
-        controller: _number,
-        autofocus: true,
-        keyboardType: TextInputType.number,
-        maxLength: 2,
-        decoration: const InputDecoration(hintText: '00 a 99'),
-        onChanged: (_) => setState(() {}),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      title: Text(count == 1 ? 'Número ganador' : 'Números ganadores'),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                count == 1
+                    ? 'Este juego tiene 1 premio. Escribe el resultado, del 00 '
+                          'al 99.'
+                    : 'Este juego tiene $count premios. Escribe los $count '
+                          'resultados, del 00 al 99. Se publican juntos.',
+              ),
+              for (var i = 0; i < count; i++)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: TextField(
+                    key: ValueKey('gold-winner-$i'),
+                    controller: _fields[i],
+                    autofocus: i == 0,
+                    keyboardType: TextInputType.number,
+                    maxLength: 2,
+                    decoration: InputDecoration(
+                      labelText: count == 1 ? 'Número ganador' : goldPlaces[i],
+                      hintText: '00 a 99',
+                      counterText: '',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
       actions: [
         TextButton(
@@ -782,9 +852,9 @@ class _WinnerDialogState extends State<_WinnerDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: value == null
-              ? null
-              : () => Navigator.of(context).pop(value),
+          onPressed: values.length == count
+              ? () => Navigator.of(context).pop(values)
+              : null,
           child: const Text('Continuar'),
         ),
       ],
@@ -815,9 +885,18 @@ class _PaymentFormState extends State<_PaymentForm> {
       ? null
       : _text('account_type');
   late final _price = TextEditingController(text: _text('price_per_number'));
-  late final _prize = TextEditingController(
-    text: widget.settings?['prize'] == null ? '' : _text('prize'),
-  );
+  late final _prizes = [
+    for (final key in goldPrizeKeys)
+      TextEditingController(
+        text: widget.settings?[key] == null ? '' : _text(key),
+      ),
+  ];
+
+  /// Cuántos premios se dan: 1, 2 o 3.
+  late int _count = [
+    for (final key in goldPrizeKeys)
+      if (widget.settings?[key] != null) key,
+  ].length.clamp(1, 3);
   late final _bank = TextEditingController(text: _text('bank_name'));
   late final _wallet = TextEditingController(text: _text('wallet_name'));
   late final _number = TextEditingController(text: _text('account_number'));
@@ -827,7 +906,7 @@ class _PaymentFormState extends State<_PaymentForm> {
 
   @override
   void dispose() {
-    for (final c in [_price, _prize, _bank, _wallet, _number, _holder]) {
+    for (final c in [_price, ..._prizes, _bank, _wallet, _number, _holder]) {
       c.dispose();
     }
     super.dispose();
@@ -838,10 +917,12 @@ class _PaymentFormState extends State<_PaymentForm> {
     return v != null && v > 0 && v <= 10000000 ? v : null;
   }
 
-  int? get _prizeValue {
-    final v = int.tryParse(_prize.text.trim());
+  int? _prizeValue(int i) {
+    final v = int.tryParse(_prizes[i].text.trim());
     return v != null && v > 0 && v <= 100000000000 ? v : null;
   }
+
+  String _prizeName(int i) => _count == 1 ? 'Premio' : goldPlaces[i];
 
   String get _numberLabel => switch (_method) {
     'bank' => 'Número de cuenta',
@@ -877,7 +958,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       message:
           'Revisa bien: a $_numberLabel ${_number.text.trim()} (a nombre de '
           '${_holder.text.trim()}) van a consignar los jugadores.\n'
-          'Premio: ${goldMoney(_prizeValue!)}.\n'
+          '${[for (var i = 0; i < _count; i++) '${_prizeName(i)}: ${goldMoney(_prizeValue(i)!)}'].join('\n')}\n'
           'Valor: ${goldMoney(price)} por número, ${goldMoney(price * 5)} en '
           'total.',
       okText: 'Guardar',
@@ -886,7 +967,8 @@ class _PaymentFormState extends State<_PaymentForm> {
     if (!confirmed) return;
     await widget.onSave({
       'price_per_number': price,
-      'prize': _prizeValue,
+      for (var i = 0; i < goldPrizeKeys.length; i++)
+        goldPrizeKeys[i]: i < _count ? _prizeValue(i) : null,
       'method_type': _method,
       'bank_name': _bank.text.trim(),
       'account_type': _accountType,
@@ -905,32 +987,69 @@ class _PaymentFormState extends State<_PaymentForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextFormField(
-              controller: _prize,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Premio que se gana (pesos)',
-                prefixText: '\$ ',
-                hintText: '300000',
+            const Text(
+              '¿Cuántos premios vas a dar?',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (var n = 1; n <= goldPlaces.length; n++)
+                  ChoiceChip(
+                    key: ValueKey('gold-count-$n'),
+                    label: Text(n == 1 ? '1 premio' : '$n premios'),
+                    selected: _count == n,
+                    onSelected: (_) => setState(() => _count = n),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Valores en pesos. Es lo que verá el jugador antes de reservar.',
+            ),
+            for (var i = 0; i < _count; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: TextFormField(
+                  key: ValueKey('gold-prize-$i'),
+                  controller: _prizes[i],
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: _count == 1
+                        ? 'Valor del premio'
+                        : 'Valor del ${goldPlaces[i]}',
+                    prefixText: '\$ ',
+                    prefixStyle: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    hintText: const ['300000', '200000', '100000'][i],
+                    helperText: _prizeValue(i) == null
+                        ? null
+                        : 'El jugador verá: ${goldMoney(_prizeValue(i)!)}',
+                    helperStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                  validator: (_) => _prizeValue(i) == null
+                      ? 'Escribe el premio, sin puntos'
+                      : null,
+                  onChanged: (_) => setState(() {}),
+                ),
               ),
-              validator: (_) =>
-                  _prizeValue == null ? 'Escribe el premio, sin puntos' : null,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _prizeValue == null
-                  ? 'Es lo que verá el jugador antes de reservar.'
-                  : 'El jugador verá: Premio ${goldMoney(_prizeValue!)}',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _price,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Valor de cada número (pesos)',
                 prefixText: '\$ ',
+                prefixStyle: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
                 hintText: '1000',
               ),
               validator: (_) => _priceValue == null
@@ -947,7 +1066,7 @@ class _PaymentFormState extends State<_PaymentForm> {
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             const Text(
-              'Si el juego actual ya tiene reservas, el premio y el valor nuevos '
+              'Si el juego actual ya tiene reservas, los premios y el valor nuevos '
               'se aplican al siguiente. Los datos de pago cambian de inmediato.',
             ),
             const SizedBox(height: 12),

@@ -26,7 +26,7 @@ class WebPalette {
   // Texto
   static const Color text = Color(0xFFF5F3EE);
   static const Color textMuted = Color(0xFFA9A6B5);
-  static const Color textFaint = Color(0xFF6E6B7B);
+  static const Color textFaint = Color(0xFF9794A5);
 
   // Vidrio
   static Color glass = Colors.white.withValues(alpha: 0.045);

@@ -41,13 +41,14 @@ Incluye:
 ## 2.1. Modalidad Gold
 En Gold el Usuario **paga dinero** para participar con los números que escoge:
 
-- **Selección:** cada jugador escoge **exactamente 5 números** del 00 al 99, una sola vez en cada juego. Puede volver a participar cuando se publique el número ganador. No requiere un plan de suscripción.
+- **Selección:** cada jugador escoge **exactamente 5 números** del 00 al 99, una sola vez en cada juego. Puede volver a participar cuando se publiquen los números ganadores. No requiere un plan de suscripción.
 - **Repetición de números:** un número solo vuelve a estar disponible después de que se hayan tomado los 100. Por eso **un mismo número puede tenerlo más de un jugador** y puede haber **varios ganadores**.
 - **Valor:** la Aplicación muestra el valor por número y el total antes de reservar. El valor no cambia para un juego que ya tiene reservas.
 - **Pago:** se hace **por fuera de la Aplicación**, a la cuenta, billetera o llave que se muestra en pantalla. La Aplicación no procesa el pago ni lo cobra a través de Google Play. Verifique los datos y el nombre del titular antes de consignar y conserve el soporte de su pago.
 - **Estados:** la reserva queda **pendiente de pago** hasta que el administrador la confirme (**reservado**) o la rechace (**rechazado**). Se rechaza cuando **no se ha pagado**, y en ese caso los números quedan libres.
 - **Solo participan las reservas confirmadas.** Si no paga, no recibe premio aunque su número resulte ganador.
-- **Premio:** su valor **no es fijo** y puede variar de un juego a otro. La Aplicación lo muestra en pesos antes de reservar, y no cambia para un juego que ya tiene reservas. Se entrega una vez publicado el número ganador, a quienes tengan ese número en una reserva confirmada. El organizador del juego informa al ganador cómo se le paga.
+- **Premios:** el organizador define si en cada juego hay **uno, dos o tres premios en dinero**. La cantidad y sus valores **no son fijos** y pueden variar de un juego a otro. La Aplicación muestra cuántos son y cuánto paga cada uno, en pesos, antes de reservar, y no cambian para un juego que ya tiene reservas.
+- **Ganadores:** cada premio tiene su propio número ganador y, cuando son varios, se publican al mismo tiempo. Un mismo número puede salir en más de un premio. Cada premio se entrega a quienes tengan su número en una reserva confirmada: un jugador **recibe todos los premios que acierte** y, si varios jugadores tienen el mismo número ganador, **cada uno recibe el valor completo** de ese premio. El organizador del juego informa al ganador cómo se le paga.
 - **Cambios:** una vez hecha la reserva, el jugador no puede cambiarla ni cancelarla desde la Aplicación.
 - **Cierre:** no se aceptan reservas desde la fecha y hora programadas para el sorteo (hora de Colombia).
 - **Reclamos:** si pagó y su reserva aparece rechazada o sigue pendiente, comuníquese **antes del sorteo** por los canales de la sección de contacto. Estos Términos no limitan los derechos que la ley reconoce al consumidor.

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:base_app/data/api/api_service.dart';
 import 'package:base_app/data/session/session_manager.dart';
+import 'package:base_app/gold/gold_api.dart' show goldWinningText;
 
 enum ReportFormat {
   excel(
@@ -39,19 +40,24 @@ class ReportGame {
   final bool closed;
   final String title;
   final String detail;
+  final bool gold;
   const ReportGame({
     required this.id,
     required this.closed,
     required this.title,
     required this.detail,
+    this.gold = false,
   });
 
   factory ReportGame.fromJson(Map<String, dynamic> g) {
     final digits = (g['digits'] as num).toInt();
     final players = (g['players'] as num).toInt();
     final closed = g['closed'] == true;
+    final gold = g['mode'] == 'Gold';
     String winner = '';
-    if (closed) {
+    if (closed && gold) {
+      winner = goldWinningText(g);
+    } else if (closed) {
       final n = '${g['winning_number']}'.padLeft(digits, '0');
       winner = digits == 5 ? '${n.substring(0, 4)}-${n.substring(4)}' : n;
     }
@@ -63,8 +69,10 @@ class ReportGame {
     return ReportGame(
       id: (g['id'] as num).toInt(),
       closed: closed,
-      title:
-          'Juego #${g['id']} · ${digits == 5 ? 'Quinta' : '$digits cifras'}',
+      gold: gold,
+      title: gold
+          ? 'Gold #${g['id']}'
+          : 'Juego #${g['id']} · ${digits == 5 ? 'Quinta' : '$digits cifras'}',
       detail: [
         closed ? 'Cerrado, ganó el $winner' : '${g['status']}',
         '$players ${players == 1 ? 'jugador' : 'jugadores'}',
@@ -86,10 +94,15 @@ class ReportChoice {
   final int? gameId;
   final ReportState state;
   final bool full;
-  const ReportChoice.game(int this.gameId)
+
+  /// Un solo juego de Gold (su numeración es aparte).
+  final bool gold;
+  const ReportChoice.game(int this.gameId, {this.gold = false})
     : state = ReportState.all,
       full = true;
-  const ReportChoice.many(this.state, {required this.full}) : gameId = null;
+  const ReportChoice.many(this.state, {required this.full})
+    : gameId = null,
+      gold = false;
 }
 
 class ReportFile {
@@ -121,7 +134,7 @@ String _errorOf(http.Response r) {
 
 /// Todos los juegos con números reservados, del más nuevo al más antiguo.
 Future<List<ReportGame>> fetchReportGames() async {
-  final r = await _get('games/report/list?state=all');
+  final r = await _get('games/report/list?state=all&include_gold=1');
   if (r.statusCode != 200) throw Exception(_errorOf(r));
   final items = (json.decode(utf8.decode(r.bodyBytes))['items'] as List);
   return [
@@ -134,11 +147,13 @@ Future<ReportFile> fetchReport(
   ReportChoice choice, {
   bool gold = false,
 }) async {
+  final onlyGold = gold || choice.gold;
   final query = choice.gameId != null
       ? 'game_id=${choice.gameId}'
       : 'state=${choice.state.name}'
-            '&detail=${choice.full ? 'full' : 'summary'}';
-  final path = gold
+            '&detail=${choice.full ? 'full' : 'summary'}'
+            '${onlyGold ? '' : '&include_gold=1'}';
+  final path = onlyGold
       ? 'gold/report/${format.name}'
       : format == ReportFormat.pdf
       ? 'games/report/pdf'
@@ -157,7 +172,7 @@ Future<ReportFile> fetchReport(
       ? ''
       : (choice.full ? '-completo' : '-resumido');
   return ReportFile(
-    'Reporte-${gold ? 'gold-' : ''}$what$kind.${format.extension}',
+    'Reporte-${onlyGold ? 'gold-' : ''}$what$kind.${format.extension}',
     r.bodyBytes,
     format.mimeType,
   );
@@ -299,7 +314,7 @@ class _ReportPickerState extends State<_ReportPicker> {
                   subtitle: Text(visible[i].detail),
                   onTap: () => Navigator.of(
                     context,
-                  ).pop(ReportChoice.game(visible[i].id)),
+                  ).pop(ReportChoice.game(visible[i].id, gold: visible[i].gold)),
                 ),
               ),
           ],

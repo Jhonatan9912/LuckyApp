@@ -42,6 +42,7 @@ class PlayersBottomSheet extends StatefulWidget {
 
 class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
   int? _gameFilter; // un juego en concreto; null = todos
+  int? _goldGame; // juego Gold que se abre desde la lista general
   List<PlayerRow> _all = [];
   String _q = '';
   String _state = 'active'; // pestaña actual: active / historical
@@ -246,6 +247,8 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
         children: [
           _buildDigitsChip(label: 'Todos', value: null),
           const SizedBox(width: 8),
+          _buildDigitsChip(label: 'Gold', value: 0),
+          const SizedBox(width: 8),
           _buildDigitsChip(label: '2 cifras', value: 2),
           const SizedBox(width: 8),
           _buildDigitsChip(label: '3 cifras', value: 3),
@@ -253,8 +256,6 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
           _buildDigitsChip(label: '4 cifras', value: 4),
           const SizedBox(width: 8),
           _buildDigitsChip(label: 'Quinta', value: 5),
-          const SizedBox(width: 8),
-          _buildDigitsChip(label: 'Gold', value: 0),
         ],
       ),
     );
@@ -277,10 +278,16 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
       side: BorderSide(
         color: selected ? const Color(0xFFD4AF37) : const Color(0xFFEAD88A),
       ),
-      onSelected: (_) => setState(() {
-        _digitsFilter = value;
-        _gameFilter = null;
-      }),
+      onSelected: (_) {
+        // Al volver de Gold se recarga: allí pudo cambiar algún pago
+        final fromGold = _digitsFilter == 0 && value != 0;
+        setState(() {
+          _digitsFilter = value;
+          _gameFilter = null;
+          _goldGame = null;
+        });
+        if (fromGold) _refresh();
+      },
     );
   }
 
@@ -400,6 +407,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                 Expanded(
                   child: GoldAdminView(
                     section: GoldSection.players,
+                    initialGameId: _goldGame,
                     scrollController: controller,
                   ),
                 )
@@ -510,7 +518,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                                               ),
                                               TextSpan(
                                                 text:
-                                                    'Juego #${p.gameId} · ${p.lotteryName}',
+                                                    '${p.gameLabel} · ${p.lotteryName.isEmpty ? 'Por definir' : p.lotteryName}',
                                               ),
                                             ],
                                           ),
@@ -528,7 +536,7 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                                               ),
                                               gameNumbersSpan(
                                                 p.numbers,
-                                                p.digits,
+                                                p.isGold ? 2 : p.digits,
                                               ),
                                             ],
                                           ),
@@ -568,7 +576,33 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                                             ),
                                           ],
                                         ),
-                                        if (locked)
+                                        if (p.isGold) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Pago: ${p.goldStatus}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          TextButton.icon(
+                                            style: TextButton.styleFrom(
+                                              padding: EdgeInsets.zero,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.open_in_new_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text(
+                                              'Gestionar en Gold',
+                                            ),
+                                            onPressed: () => setState(() {
+                                              _goldGame = -p.gameId;
+                                              _digitsFilter = 0;
+                                              _gameFilter = null;
+                                            }),
+                                          ),
+                                        ],
+                                        if (locked && !p.isGold)
                                           const Padding(
                                             padding: EdgeInsets.only(top: 4),
                                             child: Row(
@@ -588,7 +622,8 @@ class _PlayersBottomSheetState extends State<PlayersBottomSheet> {
                                           ),
                                       ],
                                     ),
-                                    trailing: FittedBox(
+                                    // En Gold los pagos se manejan en su vista
+                                    trailing: p.isGold ? null : FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -738,7 +773,11 @@ class PlayerRow {
   final String playedDate; // 'YYYY-MM-DD'
   final String playedTime; // 'HH:MM'
   final List<String> numbers; // balotas (como strings)
-  final int digits; // 3 o 4 según el juego
+  final int digits; // 2 a 5 según el juego; 0 = Gold (gameId en negativo)
+  final String? goldStatus; // estado del pago en Gold
+
+  bool get isGold => digits == 0;
+  String get gameLabel => isGold ? 'Gold #${-gameId}' : 'Juego #$gameId';
 
   const PlayerRow({
     required this.id,
@@ -750,6 +789,7 @@ class PlayerRow {
     required this.playedTime,
     required this.numbers,
     this.digits = 3,
+    this.goldStatus,
   });
 
   PlayerRow copyWith({
@@ -773,6 +813,7 @@ class PlayerRow {
       playedTime: playedTime ?? this.playedTime,
       numbers: numbers ?? this.numbers,
       digits: digits ?? this.digits,
+      goldStatus: goldStatus,
     );
   }
 }
@@ -789,7 +830,11 @@ class PlayerGameFilter extends StatelessWidget {
     required this.onChanged,
   });
 
-  static String mode(int digits) => digits == 5 ? 'Quinta' : '$digits cifras';
+  static String mode(int digits) => digits == 0
+      ? 'Gold'
+      : digits == 5
+      ? 'Quinta'
+      : '$digits cifras';
 
   /// Del juego más nuevo al más antiguo: "#125 · 2 cifras · 5 jugadores".
   static List<(int, String)> options(List<PlayerRow> rows) {
@@ -797,14 +842,19 @@ class PlayerGameFilter extends StatelessWidget {
     for (final p in rows) {
       games.putIfAbsent(p.gameId, () => []).add(p);
     }
-    final ids = games.keys.toList()..sort((a, b) => b.compareTo(a));
+    // Del más nuevo al más antiguo; Gold (en negativo) va primero
+    final ids = games.keys.toList()
+      ..sort((a, b) {
+        if ((a < 0) != (b < 0)) return a < 0 ? -1 : 1;
+        return b.abs().compareTo(a.abs());
+      });
     return [
       for (final id in ids)
         (
           id,
           [
-            'Juego #$id',
-            mode(games[id]!.first.digits),
+            games[id]!.first.gameLabel,
+            if (!games[id]!.first.isGold) mode(games[id]!.first.digits),
             '${games[id]!.length} '
                 '${games[id]!.length == 1 ? 'jugador' : 'jugadores'}',
             if (games[id]!.first.lotteryName.isNotEmpty)

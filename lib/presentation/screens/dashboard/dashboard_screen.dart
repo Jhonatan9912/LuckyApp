@@ -1228,7 +1228,7 @@ class _GameModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Gold no necesita plan: está siempre disponible
-    final entries = [2, 3, if (maxDigits >= 4) 4, if (maxDigits >= 5) 5, gold];
+    final entries = [gold, 2, 3, if (maxDigits >= 4) 4, if (maxDigits >= 5) 5];
 
     return PopupMenuButton<int>(
       enabled: !disabled,

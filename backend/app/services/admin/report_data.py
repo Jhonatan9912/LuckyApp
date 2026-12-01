@@ -189,6 +189,22 @@ def number_holders(players: List[Dict[str, Any]]) -> List[tuple]:
     return [(n, holders[n]) for n in sorted(holders)]
 
 
+def game_name(game: Dict[str, Any]) -> str:
+    return "Gold" if game.get("mode") == "Gold" else "Juego"
+
+
+def is_winning(game: Dict[str, Any], number: int) -> bool:
+    """Gold tiene 3 números ganadores; los demás juegos, uno."""
+    if "winning_numbers" in game:
+        return number in game["winning_numbers"]
+    return number == game["winning_number"]
+
+
+def winning_title(game: Dict[str, Any]) -> str:
+    return ("Números ganadores" if len(game.get("winning_numbers") or []) > 1
+            else "Número ganador")
+
+
 def holder_label(player: Dict[str, Any]) -> str:
     """El código distingue a jugadores con el mismo nombre."""
     return f"{player['name']} ({player['code']})" if player["code"] else player["name"]
@@ -269,4 +285,6 @@ def game_detail(conn, game: Dict[str, Any]) -> Dict[str, Any]:
 def winners_text(detail: Dict[str, Any]) -> str:
     if not detail["game"]["closed"]:
         return ""
-    return ", ".join(holder_label(p) for p in detail["winners"]) or "Nadie"
+    return ", ".join(
+        holder_label(p) + (f" - {p['award']}" if p.get("award") else "")
+        for p in detail["winners"]) or "Nadie"

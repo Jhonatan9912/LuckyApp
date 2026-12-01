@@ -30,6 +30,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
   int? _digits; // filtro de modalidad
   int? _game; // un juego en concreto; null = todos
   static const _gold = 0; // Gold tiene su propia lista, con los pagos
+  int? _goldGame; // juego Gold que se abre desde la lista general
   List<PlayerRow> _all = [];
   int _total = 0;
   bool _loading = true;
@@ -78,6 +79,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
             playedTime: '${m['played_time'] ?? ''}',
             numbers: (m['numbers'] as List? ?? const []).map(pad).toList(),
             digits: d,
+            goldStatus: m['gold_status'] as String?,
           );
         }).toList();
       });
@@ -278,17 +280,23 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                   WebSegmented<int?>(
                     options: const [
                       (null, 'Todas'),
+                      (_gold, 'Gold'),
                       (2, '2 cifras'),
                       (3, '3 cifras'),
                       (4, '4 cifras'),
                       (5, 'Quinta'),
-                      (_gold, 'Gold'),
                     ],
                     value: _digits,
-                    onChanged: (v) => setState(() {
-                      _digits = v;
-                      _game = null;
-                    }),
+                    onChanged: (v) {
+                      final fromGold = _digits == _gold && v != _gold;
+                      setState(() {
+                        _digits = v;
+                        _game = null;
+                        _goldGame = null;
+                      });
+                      // En Gold pudo cambiar algún pago
+                      if (fromGold) _load();
+                    },
                   ),
                 ],
               ),
@@ -308,8 +316,9 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
               ],
               const SizedBox(height: 18),
               if (_digits == _gold)
-                const GoldAdminView(
+                GoldAdminView(
                   section: GoldSection.players,
+                  initialGameId: _goldGame,
                   embedded: true,
                 )
               else if (_loading)
@@ -335,18 +344,29 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                   trailing: (p) => RowActions(
                     busy: _busyKey == _key(p),
                     actions: [
-                      if (active)
+                      if (p.isGold)
+                        RowAction(
+                          Icons.open_in_new_rounded,
+                          'Gestionar en Gold',
+                          () => setState(() {
+                            _goldGame = -p.gameId;
+                            _digits = _gold;
+                            _game = null;
+                          }),
+                        ),
+                      if (active && !p.isGold)
                         RowAction(
                           Icons.edit_outlined,
                           'Editar balotas',
                           () => _editNumbers(p),
                         ),
-                      RowAction(
-                        Icons.delete_outline_rounded,
-                        'Eliminar',
-                        () => _delete(p),
-                        danger: true,
-                      ),
+                      if (!p.isGold)
+                        RowAction(
+                          Icons.delete_outline_rounded,
+                          'Eliminar',
+                          () => _delete(p),
+                          danger: true,
+                        ),
                     ],
                   ),
                   columns: [
@@ -363,7 +383,9 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                     WebColumn(
                       'Juego',
                       (p) => CellText(
-                        '#${p.gameId} · ${PlayerGameFilter.mode(p.digits)}',
+                        p.isGold
+                            ? '${p.gameLabel} · ${p.goldStatus}'
+                            : '#${p.gameId} · ${PlayerGameFilter.mode(p.digits)}',
                       ),
                       flex: 2,
                     ),
@@ -371,7 +393,7 @@ class _AdminPlayersPageState extends State<AdminPlayersPage> {
                       'Números',
                       (p) => NumberPills([
                         for (final n in p.numbers)
-                          int.tryParse(n) == null
+                          int.tryParse(n) == null || p.isGold
                               ? n
                               : formatGameNumber(int.parse(n), p.digits),
                       ]),

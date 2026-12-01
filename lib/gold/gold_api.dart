@@ -31,6 +31,44 @@ String goldNumber(num n) => n.toInt().toString().padLeft(2, '0');
 String goldNumbers(List<dynamic> numbers) =>
     numbers.map((n) => goldNumber(n as num)).join(' · ');
 
+const goldPlaces = ['1.er premio', '2.º premio', '3.er premio'];
+
+List<int> _ints(dynamic list, dynamic single) {
+  if (list is List && list.isNotEmpty) {
+    return [for (final v in list) (v as num).toInt()];
+  }
+  return single is num ? [single.toInt()] : const [];
+}
+
+/// Premios en orden. Los juegos cerrados antes tienen uno solo.
+List<int> goldPrizes(Map<String, dynamic> g) => _ints(g['prizes'], g['prize']);
+
+List<int> goldWinning(Map<String, dynamic> g) =>
+    _ints(g['winning_numbers'], g['winning_number']);
+
+/// "1.º 25 · 2.º 40 · 3.º 07"
+String goldWinningText(Map<String, dynamic> g) {
+  final numbers = goldWinning(g);
+  if (numbers.length == 1) return goldNumber(numbers.first);
+  return [
+    for (var i = 0; i < numbers.length; i++)
+      '${i + 1}.º ${goldNumber(numbers[i])}',
+  ].join(' · ');
+}
+
+/// Una línea por premio ganado y el total cuando son varios.
+List<String> goldHitLines(Map<String, dynamic> t) {
+  final hits = t['hits'] as List? ?? const [];
+  final single = goldWinning(t).length < 2;
+  return [
+    for (final h in hits)
+      '${single ? 'Premio' : goldPlaces[(h['place'] as int) - 1]} con el '
+          '${goldNumber(h['number'] as num)}'
+          '${h['prize'] == null ? '' : ': ${goldMoney(h['prize'] as num)}'}',
+    if (hits.length > 1) 'Total: ${goldMoney(t['won_total'] as num)}',
+  ];
+}
+
 /// "2026-11-30" + "21:00" → "30/11/2026 9:00 p. m."
 String goldSchedule(Map<String, dynamic> g) {
   final lottery = (g['lottery'] ?? '').toString();
@@ -111,11 +149,13 @@ class GoldApi {
   Future<Map<String, dynamic>> state() async =>
       _map((await _send('GET', '/gold/state'))['data']);
 
-  Future<void> reserve(List<int> numbers, int total, int prize) => _send(
-    'POST',
-    '/gold/reserve',
-    {'numbers': numbers, 'total': total, 'prize': prize},
-  );
+  Future<void> reserve(List<int> numbers, int total, List<int> prizes) =>
+      _send('POST', '/gold/reserve', {
+        'numbers': numbers,
+        'total': total,
+        'prize': prizes.first,
+        'prizes': prizes,
+      });
 
   // Administrador
   Future<Map<String, dynamic>?> settings() async {
@@ -129,6 +169,15 @@ class GoldApi {
   Future<List<Map<String, dynamic>>> games() async =>
       _list((await _send('GET', '/admin/gold/games'))['items']);
 
+  /// Reservas vigentes para la lista general de Jugadores.
+  Future<List<Map<String, dynamic>>> participations(String state) async =>
+      _list(
+        (await _send(
+          'GET',
+          '/admin/gold/participations?state=$state',
+        ))['items'],
+      );
+
   Future<List<Map<String, dynamic>>> tickets(int gameId) async =>
       _list((await _send('GET', '/admin/gold/games/$gameId/tickets'))['items']);
 
@@ -140,9 +189,12 @@ class GoldApi {
   Future<void> schedule(int gameId, Map<String, dynamic> values) =>
       _send('PUT', '/admin/gold/games/$gameId/schedule', values);
 
-  Future<Map<String, dynamic>> setWinner(int gameId, int number) async => _map(
+  Future<Map<String, dynamic>> setWinners(
+    int gameId,
+    List<int> numbers,
+  ) async => _map(
     (await _send('POST', '/admin/gold/games/$gameId/winner', {
-      'winning_number': number,
+      'winning_numbers': numbers,
     }))['data'],
   );
 

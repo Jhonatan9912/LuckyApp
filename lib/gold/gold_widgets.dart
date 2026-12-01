@@ -115,17 +115,17 @@ class GoldBalls extends StatelessWidget {
   }
 }
 
-/// Lo que se gana, en grande.
+/// Lo que paga cada premio, en grande.
 class GoldPrizeCard extends StatelessWidget {
-  final int prize;
-  const GoldPrizeCard(this.prize, {super.key});
+  final List<int> prizes;
+  const GoldPrizeCard(this.prizes, {super.key});
 
   @override
   Widget build(BuildContext context) {
     const ink = Color(0xFF1A1300);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         gradient: const LinearGradient(
@@ -136,30 +136,74 @@ class GoldPrizeCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Row(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.emoji_events_rounded, color: ink, size: 20),
-              SizedBox(width: 6),
+              const Icon(Icons.emoji_events_rounded, color: ink, size: 20),
+              const SizedBox(width: 6),
               Text(
-                'Premio',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+                prizes.length == 1 ? 'Premio' : 'Premios',
+                style: const TextStyle(color: ink, fontWeight: FontWeight.w800),
               ),
             ],
           ),
-          // Un premio largo se encoge en vez de cortarse
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              goldMoney(prize),
-              maxLines: 1,
-              style: const TextStyle(
-                color: ink,
-                fontSize: 34,
-                fontWeight: FontWeight.w900,
+          if (prizes.length == 1)
+            // Un premio largo se encoge en vez de cortarse
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                goldMoney(prizes.first),
+                maxLines: 1,
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
-          ),
+          for (var i = 0; prizes.length > 1 && i < prizes.length; i++)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                // Franja clara para que cada premio se lea por separado
+                color: const Color(0xFFFFF8DC),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      goldPlaces[i],
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 3,
+                    // Un premio largo se encoge en vez de cortarse
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        goldMoney(prizes[i]),
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: i == 0 ? 28 : 22,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

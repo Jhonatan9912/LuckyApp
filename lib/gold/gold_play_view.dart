@@ -92,7 +92,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
   Future<void> _reserve() async {
     final state = _state!;
     final total = (state['total'] as num).toInt();
-    final prize = (state['prize'] as num).toInt();
+    final prizes = goldPrizes(state);
     final payment = state['payment'] as Map<String, dynamic>;
     final numbers = _selected.toList()..sort();
 
@@ -101,7 +101,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
       note: '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
       payment: payment,
       total: total,
-      prize: prize,
+      prizes: prizes,
       okText: 'Sí, reservar',
       cancelText: 'Volver',
     );
@@ -109,7 +109,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
 
     setState(() => _busy = true);
     try {
-      await _api.reserve(numbers, total, prize);
+      await _api.reserve(numbers, total, prizes);
       _selected.clear();
       await _load();
       if (!mounted) return;
@@ -120,7 +120,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
             'confirme tu pago verás "Reservado".',
         payment: payment,
         total: total,
-        prize: prize,
+        prizes: prizes,
         okText: 'Entendido',
       );
     } on GoldException catch (e) {
@@ -141,7 +141,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
     required String note,
     required Map<String, dynamic> payment,
     required int total,
-    required int prize,
+    required List<int> prizes,
     required String okText,
     String? cancelText,
   }) {
@@ -159,7 +159,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
               children: [
                 Text(note, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
-                GoldPrizeCard(prize),
+                GoldPrizeCard(prizes),
                 const SizedBox(height: 10),
                 GoldPaymentCard(payment: payment, total: total),
               ],
@@ -303,7 +303,7 @@ class _GoldPlayViewState extends State<GoldPlayView> {
       ),
       Text(goldSchedule(game)),
       gap,
-      GoldPrizeCard((state['prize'] as num).toInt()),
+      GoldPrizeCard(goldPrizes(state)),
       gap,
       if (ticket != null) ...[
         GoldBox(
@@ -472,18 +472,31 @@ class _GoldPlayViewState extends State<GoldPlayView> {
                 const SizedBox(height: 6),
                 Text(goldNumbers(h['numbers'] as List)),
                 Text(goldSchedule(h)),
-                if (h['prize'] != null)
-                  Text('Premio: ${goldMoney(h['prize'])}'),
-                Text(
-                  h['winning_number'] == null
-                      ? 'Sin resultado todavía'
-                      : h['won'] == true
-                      ? '¡Ganaste con el ${goldNumber(h['winning_number'])}!'
-                      : 'Ganó el ${goldNumber(h['winning_number'])}',
-                  style: TextStyle(
-                    fontWeight: h['won'] == true ? FontWeight.w800 : null,
+                if (goldPrizes(h).length == 1)
+                  Text('Premio: ${goldMoney(goldPrizes(h).first)}')
+                else
+                  for (var i = 0; i < goldPrizes(h).length; i++)
+                    Text('${goldPlaces[i]}: ${goldMoney(goldPrizes(h)[i])}'),
+                const SizedBox(height: 4),
+                if (goldWinning(h).isEmpty)
+                  const Text('Sin resultado todavía')
+                else ...[
+                  Text(
+                    '${goldWinning(h).length > 1 ? 'Números ganadores' : 'Número ganador'}: '
+                    '${goldWinningText(h)}',
                   ),
-                ),
+                  if (h['won'] == true) ...[
+                    const Text(
+                      '🏆 ¡Ganaste!',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    for (final line in goldHitLines(h))
+                      Text(
+                        line,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                  ],
+                ],
               ],
             ),
           ),
