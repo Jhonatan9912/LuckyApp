@@ -110,14 +110,17 @@ class _GoldAdminViewState extends State<GoldAdminView> {
   ).showAppSnackBar(SnackBar(content: Text(text)));
 
   /// Ejecuta un cambio, avisa el resultado y recarga.
-  Future<bool> _run(Future<void> Function() action, String done) async {
+  Future<bool> _run(
+    Future<void> Function() action,
+    String Function() done,
+  ) async {
     if (_busy) return false;
     setState(() => _busy = true);
     var ok = false;
     try {
       await action();
       ok = true;
-      if (mounted) _toast(done);
+      if (mounted) _toast(done());
     } on GoldException catch (e) {
       if (mounted) {
         await AppDialogs.error(
@@ -153,9 +156,28 @@ class _GoldAdminViewState extends State<GoldAdminView> {
       icon: approve ? Icons.check_circle_outline : Icons.warning_amber_rounded,
     );
     if (!confirmed || !mounted) return;
-    await _run(
-      () => _api.review(t['id'] as int, approve: approve),
-      approve ? 'Pago aprobado' : 'Números liberados',
+    Map<String, dynamic>? commission;
+    final ok = await _run(
+      () async {
+        final data = await _api.review(t['id'] as int, approve: approve);
+        commission = data['referral'] as Map<String, dynamic>?;
+      },
+      () {
+        if (!approve) return 'Números liberados';
+        final c = commission;
+        if (c == null || c['failed'] == true) return 'Pago aprobado';
+        return 'Pago aprobado. Comisión de ${goldMoney(c['amount'])} para '
+            'quien lo invitó.';
+      },
+    );
+    if (!ok || commission?['failed'] != true || !mounted) return;
+    await AppDialogs.error(
+      context: context,
+      title: 'La comisión no se registró',
+      message:
+          'El pago de ${t['name']} quedó aprobado, pero no se pudo guardar la '
+          'comisión de ${goldMoney(commission!['amount'])} para quien lo invitó. '
+          'Avisa a soporte.',
     );
   }
 
@@ -177,7 +199,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
     if (values == null || !mounted) return;
     await _run(
       () => _api.schedule(game['id'] as int, values),
-      'Sorteo programado',
+      () => 'Sorteo programado',
     );
   }
 
@@ -212,7 +234,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
     Map<String, dynamic>? result;
     await _run(() async {
       result = await _api.setWinners(game['id'] as int, numbers);
-    }, 'Ganadores publicados');
+    }, () => 'Ganadores publicados');
     if (result == null || !mounted) return;
     final byPlace = result!['winners_by_place'] as List;
     final detail = [
@@ -332,8 +354,10 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                   key: ValueKey('${_settings?.values.join('|')}'),
                   settings: _settings,
                   busy: _busy,
-                  onSave: (values) =>
-                      _run(() => _api.saveSettings(values), 'Datos guardados'),
+                  onSave: (values) => _run(
+                    () => _api.saveSettings(values),
+                    () => 'Datos guardados',
+                  ),
                 ),
               ],
             },
@@ -884,13 +908,18 @@ class _PaymentFormState extends State<_PaymentForm> {
   late String? _accountType = _text('account_type').isEmpty
       ? null
       : _text('account_type');
-  late final _price = TextEditingController(text: _text('price_per_number'));
+  late final _price = TextEditingController(text: _pesos('price_per_number'));
   late final _prizes = [
-    for (final key in goldPrizeKeys)
-      TextEditingController(
-        text: widget.settings?[key] == null ? '' : _text(key),
-      ),
+    for (final key in goldPrizeKeys) TextEditingController(text: _pesos(key)),
   ];
+  late final _commission = TextEditingController(
+    text: _pesos('referral_commission'),
+  );
+
+  String _pesos(String key) {
+    final value = widget.settings?[key];
+    return value is num ? GoldMoneyFormatter.format(value) : '';
+  }
 
   /// Cuántos premios se dan: 1, 2 o 3.
   late int _count = [
@@ -906,20 +935,34 @@ class _PaymentFormState extends State<_PaymentForm> {
 
   @override
   void dispose() {
-    for (final c in [_price, ..._prizes, _bank, _wallet, _number, _holder]) {
+    for (final c in [
+      _price,
+      _commission,
+      ..._prizes,
+      _bank,
+      _wallet,
+      _number,
+      _holder,
+    ]) {
       c.dispose();
     }
     super.dispose();
   }
 
   int? get _priceValue {
-    final v = int.tryParse(_price.text.trim());
+    final v = goldParseMoney(_price.text);
     return v != null && v > 0 && v <= 10000000 ? v : null;
   }
 
   int? _prizeValue(int i) {
-    final v = int.tryParse(_prizes[i].text.trim());
+    final v = goldParseMoney(_prizes[i].text);
     return v != null && v > 0 && v <= 100000000000 ? v : null;
+  }
+
+  /// null: sin comisión (vacío o en cero).
+  int? get _commissionValue {
+    final v = goldParseMoney(_commission.text);
+    return v == null || v == 0 ? null : v;
   }
 
   String _prizeName(int i) => _count == 1 ? 'Premio' : goldPlaces[i];
@@ -960,13 +1003,16 @@ class _PaymentFormState extends State<_PaymentForm> {
           '${_holder.text.trim()}) van a consignar los jugadores.\n'
           '${[for (var i = 0; i < _count; i++) '${_prizeName(i)}: ${goldMoney(_prizeValue(i)!)}'].join('\n')}\n'
           'Valor: ${goldMoney(price)} por número, ${goldMoney(price * 5)} en '
-          'total.',
+          'total.\n'
+          'Comisión por referido: '
+          '${_commissionValue == null ? 'no se paga' : goldMoney(_commissionValue!)}.',
       okText: 'Guardar',
       icon: Icons.account_balance_wallet_outlined,
     );
     if (!confirmed) return;
     await widget.onSave({
       'price_per_number': price,
+      'referral_commission': _commissionValue,
       for (var i = 0; i < goldPrizeKeys.length; i++)
         goldPrizeKeys[i]: i < _count ? _prizeValue(i) : null,
       'method_type': _method,
@@ -1016,6 +1062,7 @@ class _PaymentFormState extends State<_PaymentForm> {
                   key: ValueKey('gold-prize-$i'),
                   controller: _prizes[i],
                   keyboardType: TextInputType.number,
+                  inputFormatters: [GoldMoneyFormatter()],
                   decoration: InputDecoration(
                     labelText: _count == 1
                         ? 'Valor del premio'
@@ -1024,7 +1071,7 @@ class _PaymentFormState extends State<_PaymentForm> {
                     prefixStyle: TextStyle(
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
-                    hintText: const ['300000', '200000', '100000'][i],
+                    hintText: const ['300.000', '200.000', '100.000'][i],
                     helperText: _prizeValue(i) == null
                         ? null
                         : 'El jugador verá: ${goldMoney(_prizeValue(i)!)}',
@@ -1044,13 +1091,14 @@ class _PaymentFormState extends State<_PaymentForm> {
             TextFormField(
               controller: _price,
               keyboardType: TextInputType.number,
+              inputFormatters: [GoldMoneyFormatter()],
               decoration: InputDecoration(
                 labelText: 'Valor de cada número (pesos)',
                 prefixText: '\$ ',
                 prefixStyle: TextStyle(
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
-                hintText: '1000',
+                hintText: '1.000',
               ),
               validator: (_) => _priceValue == null
                   ? 'Escribe un valor entero, sin puntos'
@@ -1068,6 +1116,37 @@ class _PaymentFormState extends State<_PaymentForm> {
             const Text(
               'Si el juego actual ya tiene reservas, los premios y el valor nuevos '
               'se aplican al siguiente. Los datos de pago cambian de inmediato.',
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const ValueKey('gold-commission'),
+              controller: _commission,
+              keyboardType: TextInputType.number,
+              inputFormatters: [GoldMoneyFormatter()],
+              decoration: InputDecoration(
+                labelText: 'Comisión por referido (opcional)',
+                prefixText: '\$ ',
+                prefixStyle: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                hintText: '5.000',
+              ),
+              validator: (_) => (_commissionValue ?? 0) > 10000000
+                  ? 'Máximo \$10.000.000'
+                  : null,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _commissionValue == null
+                  ? 'Vacío: no se paga comisión en Gold.'
+                  : 'Quien invitó gana ${goldMoney(_commissionValue!)} por cada '
+                        'reserva que apruebes de su referido.',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const Text(
+              'Se aplica al tocar «Pagó», con el valor que esté guardado en ese '
+              'momento.',
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(

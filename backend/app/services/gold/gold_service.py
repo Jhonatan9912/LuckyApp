@@ -12,6 +12,10 @@ Juego Gold: el jugador escoge a mano 5 números del 00 al 99 y los paga por fuer
   Un jugador recibe todos los que acierte; si varios tienen el número, cada uno
   recibe el premio completo.
 
+- Si quien paga fue referido, al aprobar la reserva quien lo invitó gana la
+  comisión fija que configure el administrador. Entra al mismo libro de
+  comisiones de las suscripciones (retenida, disponible, retiro).
+
 Usa tablas propias: no comparte nada con los juegos de 2 a 5 cifras.
 """
 import logging
@@ -89,6 +93,8 @@ _SCHEMA = [
     "ALTER TABLE gold_games ADD COLUMN IF NOT EXISTS prize3 BIGINT",
     "ALTER TABLE gold_games ADD COLUMN IF NOT EXISTS winning_number2 SMALLINT",
     "ALTER TABLE gold_games ADD COLUMN IF NOT EXISTS winning_number3 SMALLINT",
+    # Pesos que gana quien refirió, por cada reserva pagada. Vacío: no hay comisión
+    "ALTER TABLE gold_settings ADD COLUMN IF NOT EXISTS referral_commission BIGINT",
     """
     CREATE TABLE IF NOT EXISTS gold_tickets (
         id          SERIAL PRIMARY KEY,
@@ -242,11 +248,25 @@ def save_settings(data: dict, admin_id: int) -> Dict[str, Any]:
             raise GoldError("INVALID", "Para dar el 3.er premio primero escribe el 2.º.")
         prizes.append(value)
 
+    if "referral_commission" in data:
+        raw = data.get("referral_commission")
+        if raw in (None, "", 0):
+            commission = None
+        elif type(raw) is not int or not 0 < raw <= MAX_PRICE:
+            raise GoldError("INVALID", "La comisión por referido va de $1 a "
+                            f"{money(MAX_PRICE)}, o déjala vacía.")
+        else:
+            commission = raw
+    else:
+        # Las versiones anteriores no la envían: no se borra
+        commission = (get_settings() or {}).get("referral_commission")
+
     method = data.get("method_type")
     if method not in METHODS:
         raise GoldError("INVALID", "Elige el tipo de cuenta.")
 
     values = {"price": price, **dict(zip(PRIZE_KEYS, prizes)), "method": method,
+              "commission": commission,
               "bank": "", "atype": "", "wallet": "", "uid": admin_id}
     if method == "bank":
         values["bank"] = _clean(data, "bank_name", "Banco")
@@ -266,15 +286,16 @@ def save_settings(data: dict, admin_id: int) -> Dict[str, Any]:
     db.session.execute(text("""
         INSERT INTO gold_settings (id, price_per_number, prize, prize2, prize3,
             method_type, bank_name, account_type, wallet_name, account_number,
-            holder_name, updated_by)
+            holder_name, referral_commission, updated_by)
         VALUES (1, :price, :prize, :prize2, :prize3, :method, :bank, :atype, :wallet,
-            :number, :holder, :uid)
+            :number, :holder, :commission, :uid)
         ON CONFLICT (id) DO UPDATE SET
             price_per_number = :price, prize = :prize, prize2 = :prize2,
             prize3 = :prize3, method_type = :method,
             bank_name = :bank,
             account_type = :atype, wallet_name = :wallet, account_number = :number,
-            holder_name = :holder, updated_by = :uid, updated_at = NOW()
+            holder_name = :holder, referral_commission = :commission,
+            updated_by = :uid, updated_at = NOW()
     """), values)
     db.session.commit()
     return get_settings()
@@ -685,6 +706,59 @@ def _open_game_or_error(game_id: int) -> dict:
     return game
 
 
+def _referrer_of(user_id: int) -> Optional[int]:
+    """Quien invitó al jugador, si su cuenta sigue activa."""
+    row = _one("""
+        SELECT r.referrer_user_id AS id, u.deleted_at
+        FROM referrals r JOIN users u ON u.id = r.referrer_user_id
+        WHERE r.referred_user_id = :uid
+        ORDER BY r.created_at ASC
+        LIMIT 1
+    """, uid=user_id)
+    if not row or row["deleted_at"] is not None or int(row["id"]) == user_id:
+        return None
+    return int(row["id"])
+
+
+def _referral_commission(ticket: dict) -> Optional[Dict[str, Any]]:
+    """
+    Registra la comisión de una reserva pagada. Devuelve None si no corresponde.
+    Si el registro falla, la aprobación del pago sigue y se avisa al admin.
+    """
+    value = (get_settings() or {}).get("referral_commission")
+    if not value:
+        return None
+    try:
+        with db.session.begin_nested():
+            referrer = _referrer_of(ticket["user_id"])
+            if referrer is None:
+                return None
+            reference = f"gold-ticket-{ticket['id']}"
+            # Mismas columnas que las comisiones de suscripción. El pago se
+            # confirmó a mano ("manual_offline") y es un valor fijo: percent 0
+            db.session.execute(text("""
+                INSERT INTO referral_commissions (
+                    referrer_user_id, referred_user_id, source,
+                    product_id, purchase_token, order_id, event_time,
+                    amount_micros, currency_code, percent, commission_micros, status
+                )
+                VALUES (
+                    :referrer, :referred, 'manual_offline',
+                    'gold', :reference, :reference, NOW(),
+                    :amount, 'COP', 0, :commission, 'pending'
+                )
+                ON CONFLICT (referred_user_id, product_id, purchase_token, order_id)
+                DO NOTHING
+            """), {"referrer": referrer, "referred": ticket["user_id"],
+                   "reference": reference,
+                   "amount": int(ticket["amount"]) * 1_000_000,
+                   "commission": int(value) * 1_000_000})
+    except Exception:
+        log.exception("gold referral commission failed (ticket %s)", ticket["id"])
+        return {"failed": True, "amount": int(value)}
+    return {"failed": False, "amount": int(value)}
+
+
 def review_ticket(ticket_id: int, approve: bool, admin_id: int) -> Dict[str, Any]:
     """Aprobar (pagó) o rechazar (no pagó y se liberan sus números)."""
     _lock()
@@ -701,6 +775,7 @@ def review_ticket(ticket_id: int, approve: bool, admin_id: int) -> Dict[str, Any
         WHERE id = :id
         RETURNING *
     """, status="approved" if approve else "rejected", admin=admin_id, id=ticket_id)
+    commission = _referral_commission(row) if approve else None
     numbers = " ".join(fmt(n) for n in row["numbers"])
     gid = row["game_id"]
     if approve:
@@ -713,7 +788,7 @@ def review_ticket(ticket_id: int, approve: bool, admin_id: int) -> Dict[str, Any
                          "libres. Puedes volver a escoger.", "gold_rejected", gid)
     db.session.commit()
     _send_pushes(pushes)
-    return _ticket_json(row)
+    return {**_ticket_json(row), "referral": commission}
 
 
 def _holders(game_id: int, statuses: tuple) -> List[int]:

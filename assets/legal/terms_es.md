@@ -59,7 +59,7 @@ En Gold el Usuario **paga dinero** para participar con los números que escoge:
 > La siguiente política forma parte integral de estos Términos y Condiciones.
 
 ### 1. Objeto del programa
-El programa de referidos de CAMO busca incentivar a los usuarios que recomienden los servicios de la aplicación a nuevos clientes que se registren y adquieran una suscripción activa.  
+El programa de referidos de CAMO busca incentivar a los usuarios que recomienden los servicios de la aplicación a nuevos clientes que se registren y adquieran una suscripción activa o participen pagando en la modalidad Gold.  
 Este programa tiene una finalidad estrictamente comercial y de promoción de servicios, sin que constituya actividad financiera, de inversión o captación de dinero.
 
 ---
@@ -76,6 +76,8 @@ Cada usuario registrado podrá compartir su **código o enlace de referido** con
 
 Cuando un nuevo usuario se registre mediante dicho enlace y **pague su suscripción mensual**, el usuario que refirió recibirá una **comisión equivalente al 40 % del valor neto** de dicha suscripción.
 
+**Comisión en la modalidad Gold:** cuando un usuario referido participe en Gold y el organizador **confirme su pago**, quien lo refirió recibirá una **comisión de valor fijo en pesos** por cada reserva confirmada. El organizador define ese valor, que **puede cambiar** o no ofrecerse; aplica el vigente al momento de confirmar el pago. Las reservas pendientes o rechazadas no generan comisión. Esta comisión sigue las mismas reglas de retención, saldo mínimo y retiro de las demás comisiones.
+
 Las comisiones acumuladas podrán ser retiradas cuando el saldo alcance o supere los **$100.000 COP**.
 
 El pago se realizará dentro de un plazo máximo de **dos (2) días hábiles**, contados desde el momento en que las plataformas de pago confirmen el abono efectivo a CAMO.
@@ -85,7 +87,7 @@ Los pagos se efectuarán mediante los **canales autorizados** por la aplicación
 ---
 
 ### 4. Transparencia y condiciones del pago
-El usuario solo recibirá comisión por **referidos que efectivamente paguen** su suscripción.
+El usuario solo recibirá comisión por **referidos que efectivamente paguen** su suscripción o su participación en Gold.
 
 Si un pago es **reversado, anulado o reportado como fraude**, la comisión será **descontada** del saldo correspondiente.
 
@@ -95,7 +97,7 @@ Los ingresos generados por el programa de referidos **no constituyen salario ni 
 
 ### 5. Prohibición de prácticas piramidales o engañosas
 CAMO **no realiza esquemas multinivel** ni promueve la vinculación de personas para obtener beneficios financieros.  
-Las comisiones derivan únicamente de **ventas reales del servicio**, no del número de personas registradas.  
+Las comisiones derivan únicamente de **pagos reales** (suscripciones del servicio o participaciones confirmadas en Gold), no del número de personas registradas.  
 Por lo tanto, el programa **no constituye** una pirámide ni captación masiva de dinero, conforme a la **Ley 1700 de 2013**.
 
 ---

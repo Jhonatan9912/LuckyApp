@@ -1,6 +1,7 @@
 // Llamadas del juego Gold (jugador y administrador).
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:base_app/data/api/api_service.dart';
@@ -24,6 +25,43 @@ String goldMoney(num value) {
     out.write(digits[i]);
   }
   return '\$$out';
+}
+
+/// Solo los dígitos de lo escrito: "$ 5.000" → 5000.
+int? goldParseMoney(String text) =>
+    int.tryParse(text.replaceAll(RegExp(r'\D'), ''));
+
+/// Pone los puntos de miles mientras se escribe: 5000 → 5.000.
+class GoldMoneyFormatter extends TextInputFormatter {
+  static const _maxDigits = 12;
+
+  static String format(num value) => goldMoney(value).substring(1);
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (raw.isEmpty) return const TextEditingValue();
+    if (raw.length > _maxDigits) return oldValue;
+    final text = format(int.parse(raw));
+    // El cursor queda después de los mismos dígitos que tenía a la izquierda
+    final cursor = newValue.selection.end.clamp(0, newValue.text.length);
+    var digits = newValue.text
+        .substring(0, cursor)
+        .replaceAll(RegExp(r'\D'), '')
+        .length;
+    var position = 0;
+    while (position < text.length && digits > 0) {
+      if (text[position] != '.') digits--;
+      position++;
+    }
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: position),
+    );
+  }
 }
 
 String goldNumber(num n) => n.toInt().toString().padLeft(2, '0');
@@ -181,10 +219,17 @@ class GoldApi {
   Future<List<Map<String, dynamic>>> tickets(int gameId) async =>
       _list((await _send('GET', '/admin/gold/games/$gameId/tickets'))['items']);
 
-  Future<void> review(int ticketId, {required bool approve}) => _send(
-    'POST',
-    '/admin/gold/tickets/$ticketId/${approve ? 'approve' : 'reject'}',
-  );
+  /// Devuelve la reserva revisada; "referral" informa la comisión, si la hubo.
+  Future<Map<String, dynamic>> review(
+    int ticketId, {
+    required bool approve,
+  }) async {
+    final data = (await _send(
+      'POST',
+      '/admin/gold/tickets/$ticketId/${approve ? 'approve' : 'reject'}',
+    ))['data'];
+    return data == null ? <String, dynamic>{} : _map(data);
+  }
 
   Future<void> schedule(int gameId, Map<String, dynamic> values) =>
       _send('PUT', '/admin/gold/games/$gameId/schedule', values);
