@@ -154,7 +154,9 @@ def _cleanup_stale_items_for_user(user_id: int):
             USING payout_requests pr
             WHERE pri.payout_request_id = pr.id
               AND pr.user_id = :uid
-              AND pr.status IN ('cancelled','rejected')
+              -- Como texto: 'cancelled' no está en todos los tipos de la base y
+              -- comparar contra el enum hacía fallar el retiro completo
+              AND pr.status::text IN ('cancelled','rejected')
         """),
         {"uid": user_id},
     )

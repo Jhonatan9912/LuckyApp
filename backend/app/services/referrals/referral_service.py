@@ -232,20 +232,23 @@ def _get_commission_percent(product_id: str | None) -> float:
 
 def _get_referrer_user_id(referred_user_id: int) -> int | None:
     """
-    Quién refirió al usuario (si existe).
-    Ajusta nombres de columnas si difieren.
+    Quién refirió al usuario (el primero). None si no hay, si es él mismo o si esa
+    cuenta fue eliminada: no podría cobrar.
     """
     row = db.session.execute(
         text("""
-            SELECT referrer_user_id
-              FROM referrals
-             WHERE referred_user_id = :rid
-             ORDER BY created_at ASC
+            SELECT r.referrer_user_id, u.deleted_at
+              FROM referrals r
+              JOIN users u ON u.id = r.referrer_user_id
+             WHERE r.referred_user_id = :rid
+             ORDER BY r.created_at ASC
              LIMIT 1
         """),
         {"rid": referred_user_id}
     ).first()
-    return int(row[0]) if row and row[0] is not None else None
+    if not row or row[1] is not None or int(row[0]) == int(referred_user_id):
+        return None
+    return int(row[0])
 
 def register_referral_commission(
     *,
@@ -257,18 +260,25 @@ def register_referral_commission(
     order_id: str | None = None,
     source: str = "google_play",
     event_time: datetime | None = None,
+    commit: bool = True,
 ) -> bool:
     """
     Calcula la comisión con el % actual en BD y la inserta en referral_commissions.
     Idempotente por (referred_user_id, product_id, purchase_token, order_id).
     Devuelve True si insertó; False si ya existía o no hay referrer.
+    Con commit=False queda dentro de la transacción de quien llama.
     """
+    if not amount_micros or amount_micros <= 0:
+        return False  # sin cobro no hay comisión (pruebas gratuitas)
+
     referrer_id = _get_referrer_user_id(referred_user_id)
     if not referrer_id:
         return False  # no hay a quién pagar
 
     percent = _get_commission_percent(product_id)  # 40% para cm_suscripcion, 20% para cml_suscripcion, etc.
     commission_micros = int(round(amount_micros * (percent / 100.0)))
+    if commission_micros <= 0:
+        return False
     when = (event_time or datetime.now(timezone.utc)).isoformat()
 
     res = db.session.execute(
@@ -301,10 +311,11 @@ def register_referral_commission(
         }
     )
     inserted = res.rowcount and res.rowcount > 0
-    if inserted:
-        db.session.commit()
-    else:
-        db.session.rollback()  # nada que hacer, ya existía
+    if commit:
+        if inserted:
+            db.session.commit()
+        else:
+            db.session.rollback()  # nada que hacer, ya existía
     return bool(inserted)
 
 def get_payouts_summary_for_referrer(referrer_user_id: int) -> dict:

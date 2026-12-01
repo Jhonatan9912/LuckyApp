@@ -15,7 +15,8 @@ from reportlab.platypus import (
 
 from app.services.admin.report_data import (
     COLOMBIA, MAX_PENDING_LISTED, fmt_number, game_detail, holder_label,
-    game_mode, now_text, pending_title, thousands, winners_text,
+    game_mode, is_winning, now_text, pending_title, thousands, winners_text,
+    winning_title, game_name,
 )
 
 # La cuadrícula completa solo es legible hasta 3 cifras (1.000 números)
@@ -151,6 +152,11 @@ def _schedule(game) -> str:
     return "Sin programación" if game["closed"] else "Por programar"
 
 
+def _together(winning: str) -> str:
+    """En Gold, cada «2.º 40» queda en la misma línea."""
+    return winning.replace(".º ", ".º ")
+
+
 def _date_cell(value: str) -> Paragraph:
     """Fecha arriba y hora abajo."""
     date, _, time = value.partition(" ")
@@ -166,7 +172,7 @@ def _overview_story(details) -> list:
         rows.append([
             _p(f"#{game['id']}", _STRONG), _p(game_mode(game)),
             _p(game["status"]), thousands(len(d["players"])),
-            _p(d["current"]), d["winning"] or "-",
+            _p(d["current"]), _p(_together(d["winning"]) or "-"),
             _p(winners_text(d) or "Pendiente"),
         ])
     closed = sum(1 for d in details if d["game"]["closed"])
@@ -197,13 +203,13 @@ def _brief_story(details) -> list:
                       f"<font size='8'>{game_mode(game)}</font>", _TEXT),
             Paragraph(f"{_escape(game['status'])}<br/><font color='#6B7280' size='7.5'>"
                       f"{_escape(_schedule(game))}</font>"
-                      + (f"<br/><font size='8'>Premio {game['prize_text']}</font>"
+                      + (f"<br/><font size='8'>Premios: {game['prize_text']}</font>"
                          if game.get("prize_text") else ""), _TEXT),
             Paragraph(f"{thousands(len(d['players']))} jugad.<br/>"
                       f"<font color='#6B7280' size='7.5'>"
                       f"{thousands(game['reserved'])} números</font>", _TEXT),
             _p(d["current"]),
-            _p(d["winning"] or "-", _STRONG),
+            _p(_together(d["winning"]) or "-", _STRONG),
             _p(winners_text(d) or "Pendiente"),
         ])
     closed = [d for d in details if d["game"]["closed"]]
@@ -235,9 +241,9 @@ def _brief_story(details) -> list:
             if player:
                 fills[len(winner_rows)] = _GREEN
             winner_rows.append([
-                _p(label, _STRONG), _p(d["winning"], _STRONG),
+                _p(label, _STRONG), _p(_together(d["winning"]), _STRONG),
                 _player_cell(player) if player
-                else _p("Nadie tenía el número ganador"),
+                else _p("Nadie tenía un número ganador"),
             ])
     story += [*_section("Ganadores de los juegos cerrados"),
               _table(["Juego", "Número ganador", "Ganador"], winner_rows,
@@ -255,7 +261,13 @@ def _summary_story(conn, detail) -> list:
              (str(stats["rounds_done"]), "Vueltas completas"),
              (thousands(stats["repeated"]), "Números repetidos")]
     if game["closed"]:
-        cards.append((detail["winning"], "Número ganador"))
+        numbers = game.get("winning_numbers") or []
+        if len(numbers) > 1:
+            # En la tarjeta van solo los números, en orden de premio
+            cards.append((" · ".join(fmt_number(n, digits) for n in numbers),
+                          "Ganadores, en orden"))
+        else:
+            cards.append((detail["winning"], winning_title(game)))
 
     rows = [["Sorteo", _schedule(game)],
             ["Vuelta al cerrar" if game["closed"] else "Vuelta actual",
@@ -265,6 +277,7 @@ def _summary_story(conn, detail) -> list:
             ["Primera reserva", game["first_reserved_at"]],
             ["Última reserva", game["last_reserved_at"]]]
     if game["closed"]:
+        rows.append([winning_title(game), detail["winning"]])
         rows.append(["Cantidad de ganadores", str(len(detail["winners"]))])
     rows += [list(item) for item in game.get("extra", [])]
     if stats["ahead"]:
@@ -311,7 +324,7 @@ def _numbers_cell(player, detail) -> Paragraph:
         text = fmt_number(n, detail["game"]["digits"])
         if uses.get(n, 0) > 1:
             text += f"<font size='7' color='#B45309'>&nbsp;x{uses[n]}</font>"
-        if n == detail["game"]["winning_number"]:
+        if is_winning(detail["game"], n):
             text = f"<font color='#15803D'><u>{text}</u></font>"
         parts.append(text)
     return Paragraph(" &nbsp;&nbsp; ".join(parts), _NUMBERS)
@@ -320,15 +333,19 @@ def _numbers_cell(player, detail) -> Paragraph:
 def _player_cell(player) -> Paragraph:
     contact = " · ".join(x for x in (player["phone"], player["code"]) if x)
     detail = " · ".join(x for x in (contact, player["plan"]) if x)
+    award = ("<br/><font color='#14532D' size='8'>"
+             f"<b>{_escape(player['award'])}</b></font>"
+             if player.get("award") else "")
     return Paragraph(
         f"<b>{_escape(player['name'])}</b><br/>"
-        f"<font color='#6B7280' size='7.5'>{_escape(detail)}</font>", _TEXT)
+        f"<font color='#6B7280' size='7.5'>{_escape(detail)}</font>{award}", _TEXT)
 
 
 def _winners_story(detail) -> list:
-    story = _section(f"Ganadores · número {detail['winning']}")
+    story = _section(f"Ganadores · {winning_title(detail['game']).lower()} "
+                     f"{detail['winning']}")
     if not detail["winners"]:
-        story.append(_p("Ningún jugador tenía ese número.", _STRONG))
+        story.append(_p("Ningún jugador tenía un número ganador.", _STRONG))
         return story
     rows = [[_player_cell(p), _numbers_cell(p, detail), _date_cell(p["reserved_at"])]
             for p in detail["winners"]]
@@ -372,7 +389,7 @@ def _holders_story(detail) -> list:
     game = detail["game"]
     rows, fills = [], {}
     for i, (number, holders) in enumerate(detail["holders"]):
-        won = number == game["winning_number"]
+        won = is_winning(game, number)
         names = "<br/>".join(
             f"<font color='#6B7280'>{turn}.ª</font>&nbsp; {_escape(holder_label(p))}"
             for turn, p in enumerate(holders, 1))
@@ -450,7 +467,10 @@ def _game_story(conn, detail: Dict[str, Any], now: str) -> list:
     subtitle = f"{game['status']} · Consulta del {now} (hora de Colombia)"
     if not game["closed"]:
         subtitle += " · Los datos cambian con nuevas reservas"
-    story = [_banner(f"Juego #{game['id']} · {game_mode(game)}", subtitle)]
+    title = f"{game_name(game)} #{game['id']}"
+    if game_name(game) != game_mode(game):
+        title += f" · {game_mode(game)}"
+    story = [_banner(title, subtitle)]
     story += _summary_story(conn, detail)
     story += _rounds_story(detail)
     if game["closed"]:

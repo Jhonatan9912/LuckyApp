@@ -8,6 +8,7 @@ from app.db.database import db
 from . import bp
 
 from app.services.admin.admin_service import get_lottery_dashboard_summary
+from app.services.gold.gold_report import add_gold_games, any_detail
 from app.services.admin.excel_report_service import build_excel_report
 from app.services.admin.report_data import (
     COLOMBIA, DETAILS, STATES, list_report_games,
@@ -101,6 +102,8 @@ def export_active_games():
     try:
         conn = db.engine.raw_connection()
         games = list_report_games(conn, state=state, game_id=game_id)
+        if game_id is None and request.args.get("include_gold") == "1":
+            games = add_gold_games(conn, games, state)
         if game_id is not None and not games:
             return jsonify({"ok": False,
                             "error": "Ese juego no tiene números reservados"}), 404
@@ -111,7 +114,7 @@ def export_active_games():
         }[state])
         # Un solo juego siempre va completo
         full = game_id is not None or detail == "full"
-        content = build_excel_report(conn, games, title, full=full)
+        content = build_excel_report(conn, games, title, full=full, load=any_detail)
     except Exception:
         current_app.logger.exception("export_active_games failed")
         return jsonify({"ok": False, "error": "No se pudo generar el informe"}), 500

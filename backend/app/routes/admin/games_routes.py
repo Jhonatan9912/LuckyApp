@@ -4,6 +4,7 @@ import logging
 from flask import Blueprint, Response, request, jsonify
 from app.services.admin.report_data import DETAILS, STATES, list_report_games
 from app.services.admin.report_service import build_games_report
+from app.services.gold.gold_report import add_gold_games, any_detail
 from app.security.guards import current_user_id, protect_blueprint_admin
 from app.db.database import db  # <- tu SQLAlchemy()
 from app.services.admin.games_service import (
@@ -67,7 +68,10 @@ def admin_report_games():
     conn = None
     try:
         conn = db.engine.raw_connection()
-        return jsonify({"items": list_report_games(conn, state=state)}), 200
+        games = list_report_games(conn, state=state)
+        if request.args.get("include_gold") == "1":
+            games = add_gold_games(conn, games, state)
+        return jsonify({"items": games}), 200
     except Exception:
         return _server_error(request.endpoint or "")
     finally:
@@ -95,11 +99,14 @@ def admin_report_pdf():
     try:
         conn = db.engine.raw_connection()
         games = list_report_games(conn, state=state, game_id=game_id)
+        if game_id is None and request.args.get("include_gold") == "1":
+            games = add_gold_games(conn, games, state)
         if not games:
             return jsonify({"error": "No hay juegos con números reservados"}), 404
         # Un solo juego siempre va completo
         pdf = build_games_report(
-            conn, games, full=game_id is not None or detail == "full")
+            conn, games, full=game_id is not None or detail == "full",
+            load=any_detail)
         name = f"juego-{game_id if game_id is not None else state}.pdf"
         return Response(pdf, mimetype="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{name}"',

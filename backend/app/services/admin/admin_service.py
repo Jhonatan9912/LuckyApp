@@ -1,4 +1,5 @@
 # app/services/admin/admin_service.py
+from flask import current_app
 from sqlalchemy import text
 from app.db.database import db
 
@@ -18,6 +19,14 @@ def get_lottery_dashboard_summary():
     except Exception:
         db.session.rollback()
         active_games = 0
+
+    # El juego Gold abierto también es un juego activo
+    try:
+        from app.services.gold.gold_service import open_games_count
+        active_games += open_games_count()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("dashboard: no se pudo contar Gold")
 
     # 👇 jugadores = COUNT DISTINCT (game_id, taken_by) en game_numbers
     try:

@@ -1023,6 +1023,8 @@ def count_user_wins(user_id: int) -> int:
         FROM gold_tickets t
         JOIN gold_games g ON g.id = t.game_id
         WHERE t.user_id = :uid AND t.status = 'approved'
-          AND g.winning_number = ANY(t.numbers)
+          AND (g.winning_number = ANY(t.numbers)
+               OR g.winning_number2 = ANY(t.numbers)
+               OR g.winning_number3 = ANY(t.numbers))
     """), {"uid": int(user_id)}).scalar()
     return int(row or 0) + int(gold_wins or 0)
