@@ -54,6 +54,7 @@ class _GoldAdminViewState extends State<GoldAdminView> {
   List<_Tab> get _tabs => widget.section == GoldSection.players
       ? const [_Tab.players]
       : const [_Tab.games, _Tab.payment];
+  bool _showRejected = false;
   List<Map<String, dynamic>>? _games;
   List<Map<String, dynamic>> _tickets = const [];
   Map<String, dynamic>? _settings;
@@ -391,13 +392,16 @@ class _GoldAdminViewState extends State<GoldAdminView> {
     final q = _query.toLowerCase();
     final visible = [
       for (final t in _tickets)
-        if (q.isEmpty ||
-            '${t['name']} ${t['phone']} ${t['code']} '
-                    '${goldNumbers(t['numbers'] as List)}'
-                .toLowerCase()
-                .contains(q))
+        if ((t['status'] == 'rejected') == _showRejected &&
+            (q.isEmpty ||
+                '${t['name']} ${t['phone']} ${t['code']} '
+                        '${goldNumbers(t['numbers'] as List)}'
+                    .toLowerCase()
+                    .contains(q)))
           t,
     ];
+    final activeCount = (game['pending'] ?? 0) + (game['approved'] ?? 0);
+    final rejectedCount = game['rejected'] ?? 0;
 
     return [
       DropdownButtonFormField<int>(
@@ -432,10 +436,29 @@ class _GoldAdminViewState extends State<GoldAdminView> {
         ),
         onChanged: (v) => setState(() => _query = v.trim()),
       ),
+      const SizedBox(height: 10),
+      SegmentedButton<bool>(
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: false, label: Text('Activos ($activeCount)')),
+          ButtonSegment(
+            value: true,
+            label: Text('Rechazados ($rejectedCount)'),
+          ),
+        ],
+        selected: {_showRejected},
+        onSelectionChanged: (s) => setState(() => _showRejected = s.first),
+      ),
       if (visible.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: Text('No hay reservas que mostrar.')),
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Text(
+              _showRejected
+                  ? 'No hay reservas rechazadas.'
+                  : 'No hay reservas que mostrar.',
+            ),
+          ),
         ),
       for (final t in visible)
         Padding(
