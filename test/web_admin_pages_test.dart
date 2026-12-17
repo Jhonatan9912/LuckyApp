@@ -120,7 +120,7 @@ void main() {
     });
 
     testWidgets('Usuarios se dibuja sin errores ($label)', (tester) async {
-      await _pump(tester, AdminUsersPage(ctrl: _FakeAdminCtrl()), size);
+      await _pump(tester, AdminUsersPage(ctrl: _FakeAdminCtrl(), onReserve: (_, _, _) {}), size);
       expect(find.text('Admin Prueba'), findsWidgets);
       expect(tester.takeException(), isNull);
     });

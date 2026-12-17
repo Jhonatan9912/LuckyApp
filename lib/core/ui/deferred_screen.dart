@@ -18,7 +18,7 @@ class DeferredScreen extends StatefulWidget {
 }
 
 class _DeferredScreenState extends State<DeferredScreen> {
-  late final Future<void> _future = widget.loadLibrary();
+  late Future<void> _future = widget.loadLibrary();
 
   @override
   Widget build(BuildContext context) {
@@ -33,10 +33,23 @@ class _DeferredScreenState extends State<DeferredScreen> {
           backgroundColor: const Color(0xFF0A0A0A),
           body: Center(
             child: snapshot.hasError
-                ? const Text(
-                    'No se pudo cargar. Revisa tu conexión y recarga la página.',
-                    style: TextStyle(color: Colors.white70),
-                    textAlign: TextAlign.center,
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'No se pudo cargar. Revisa tu conexión y vuelve a '
+                        'intentarlo.',
+                        style: TextStyle(color: Colors.white70),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton(
+                        onPressed: () => setState(() {
+                          _future = widget.loadLibrary();
+                        }),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
                   )
                 : const CircularProgressIndicator(color: Color(0xFFD4AF37)),
           ),

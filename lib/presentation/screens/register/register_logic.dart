@@ -73,6 +73,9 @@ class RegisterFormData {
       return 'Todos los campos son obligatorios.';
     }
     if (!emailRegex.hasMatch(email)) return 'Correo electrónico no válido.';
+    if (password.length < 8) {
+      return 'La contraseña debe tener al menos 8 caracteres.';
+    }
     if (password != confirmPassword) return 'Las contraseñas no coinciden.';
     if (!_isAdult(birthDate)) return 'Debes ser mayor de edad (18+).';
     if (!countryCode.startsWith('+')) {

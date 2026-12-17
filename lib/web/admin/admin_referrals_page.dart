@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:base_app/balance/balance_cards.dart';
+import 'package:base_app/balance/client_balances.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:base_app/data/api/api_service.dart';
@@ -21,20 +23,28 @@ import '../shell/web_shell_layout.dart';
 import '../theme/web_palette.dart';
 import '../widgets/web_ui.dart';
 import 'admin_common.dart';
+import 'commission_balances_panel.dart';
 
-enum _Tab { summary, requests, payouts }
+enum _Tab { summary, requests, plans, balances, payouts }
 
 class AdminReferralsPage extends StatefulWidget {
   final ReferralsController ctrl;
-  const AdminReferralsPage({super.key, required this.ctrl});
+  /// Abre directo en las suscripciones pedidas con saldo.
+  final bool startInPlans;
+  const AdminReferralsPage({
+    super.key,
+    required this.ctrl,
+    this.startInPlans = false,
+  });
 
   @override
   State<AdminReferralsPage> createState() => _AdminReferralsPageState();
 }
 
 class _AdminReferralsPageState extends State<AdminReferralsPage> {
-  _Tab _tab = _Tab.requests;
+  late _Tab _tab = widget.startInPlans ? _Tab.plans : _Tab.requests;
   final Set<int> _selected = {};
+  final _balances = ClientBalancesController();
 
   ReferralsController get c => widget.ctrl;
 
@@ -49,6 +59,13 @@ class _AdminReferralsPageState extends State<AdminReferralsPage> {
     c.loadTop();
     c.loadCommissions(status: 'requested');
     c.loadPayouts();
+    _balances.load();
+  }
+
+  @override
+  void dispose() {
+    _balances.dispose();
+    super.dispose();
   }
 
   double get _selectedTotal => c.commissions
@@ -251,11 +268,12 @@ class _AdminReferralsPageState extends State<AdminReferralsPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: c,
+      listenable: Listenable.merge([c, _balances]),
       builder: (context, _) => WebPage(
         children: [
           ResponsiveGrid(
-            minItemWidth: 200,
+            // En celular van de a dos para no empujar las pestañas
+            minItemWidth: 140,
             children: [
               StatTile(
                 label: 'Referidos',
@@ -281,6 +299,14 @@ class _AdminReferralsPageState extends State<AdminReferralsPage> {
                 color: WebPalette.amber,
               ),
               StatTile(
+                label: 'Acumulado en clientes',
+                value: _balances.totals == null
+                    ? '—'
+                    : fmtCop(_balances.totals!.total),
+                icon: Icons.account_balance_wallet_outlined,
+                onTap: () => setState(() => _tab = _Tab.balances),
+              ),
+              StatTile(
                 label: 'Pagado',
                 value: c.paidLabel,
                 icon: Icons.payments_outlined,
@@ -289,26 +315,57 @@ class _AdminReferralsPageState extends State<AdminReferralsPage> {
             ],
           ),
           const SizedBox(height: 22),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: WebSegmented<_Tab>(
-              options: const [
-                (_Tab.requests, 'Solicitudes de retiro'),
-                (_Tab.payouts, 'Pagos realizados'),
-                (_Tab.summary, 'Top referidores'),
-              ],
-              value: _tab,
-              onChanged: (v) => setState(() => _tab = v),
-            ),
-          ),
+          _tabs(context),
           const SizedBox(height: 18),
           switch (_tab) {
             _Tab.requests => _requests(),
+            _Tab.plans => const BalanceRequestsCard(),
+            _Tab.balances => CommissionBalancesPanel(ctrl: _balances),
             _Tab.payouts => _payouts(),
             _Tab.summary => _top(),
           },
         ],
       ),
+    );
+  }
+
+  /// En escritorio, pestañas; en celular, opciones que bajan de línea para que
+  /// ninguna quede escondida.
+  Widget _tabs(BuildContext context) {
+    final plans = _balances.pendingPlans;
+    final options = [
+      (_Tab.requests, 'Solicitudes de retiro'),
+      (
+        _Tab.plans,
+        plans == 0
+            ? 'Suscripciones con saldo'
+            : 'Suscripciones con saldo ($plans)',
+      ),
+      (_Tab.balances, 'Comisión acumulada'),
+      (_Tab.payouts, 'Pagos realizados'),
+      (_Tab.summary, 'Top referidores'),
+    ];
+    if (!WebBreakpoints.isMobile(context)) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: WebSegmented<_Tab>(
+          options: options,
+          value: _tab,
+          onChanged: (v) => setState(() => _tab = v),
+        ),
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (value, label) in options)
+          ChoiceChip(
+            label: Text(label),
+            selected: _tab == value,
+            onSelected: (_) => setState(() => _tab = value),
+          ),
+      ],
     );
   }
 

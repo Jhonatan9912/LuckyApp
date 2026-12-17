@@ -33,7 +33,7 @@ class SendValidateButtons extends StatelessWidget {
             },
       style: ElevatedButton.styleFrom(
         backgroundColor: Colors.amber[800],
-        foregroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0A0A0A),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(30),
         ),
@@ -44,7 +44,7 @@ class SendValidateButtons extends StatelessWidget {
               height: 20,
               width: 20,
               child: CircularProgressIndicator(
-                color: Colors.white,
+                color: Color(0xFF0A0A0A),
                 strokeWidth: 2,
               ),
             )

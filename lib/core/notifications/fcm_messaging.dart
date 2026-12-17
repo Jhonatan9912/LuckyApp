@@ -80,16 +80,9 @@ class FcmMessaging with WidgetsBindingObserver {
 
     // 5) Obtener token inicial
     _currentToken = await _messaging.getToken();
-    if (kDebugMode) {
-      debugPrint('[FCM] initial token: $_currentToken');
-    }
-
     // 6) Suscribirse a onTokenRefresh
     _messaging.onTokenRefresh.listen((token) {
       _currentToken = token;
-      if (kDebugMode) {
-        debugPrint('[FCM] token refreshed: $token');
-      }
       // (el NotificationsProvider re-registrará en backend)
     });
 

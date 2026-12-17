@@ -149,7 +149,7 @@ class _WebResetPasswordScreenState extends State<WebResetPasswordScreen> {
     final subtitles = [
       'Te enviaremos un código de verificación a tu correo.',
       'Escribe el código que enviamos a ${_email.text.trim()}.',
-      'Elige una contraseña de al menos 6 caracteres.',
+      'Elige una contraseña de al menos 8 caracteres.',
     ];
 
     final step = switch (_step) {

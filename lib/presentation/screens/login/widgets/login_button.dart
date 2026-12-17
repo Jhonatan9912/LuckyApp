@@ -22,7 +22,7 @@ class LoginButton extends StatelessWidget {
         child: Text(
           'Iniciar sesión',
           style: GoogleFonts.montserrat(
-            color: Colors.white,
+            color: const Color(0xFF0A0A0A),
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),

@@ -2,7 +2,11 @@
 //
 // Panel web de administración. Usa los mismos controladores de la app
 // (AdminDashboardController y ReferralsController); solo cambia la interfaz.
+import 'package:base_app/admin_alerts/admin_alerts.dart';
+import 'package:base_app/web/theme/web_theme.dart';
+import 'package:base_app/admin_guests/guest_reserve_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:base_app/modes/play_modes.dart';
 import 'package:provider/provider.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
@@ -25,7 +29,7 @@ import 'admin_players_page.dart';
 import 'admin_referrals_page.dart';
 import 'admin_users_page.dart';
 
-enum _Section { overview, users, games, players, referrals }
+enum _Section { overview, users, games, players, referrals, reserve }
 
 class WebAdminDashboard extends StatefulWidget {
   const WebAdminDashboard({super.key});
@@ -40,8 +44,15 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
     api: AdminReferralsApi(baseUrl: ApiService.defaultBaseUrl),
   );
   _Section _section = _Section.overview;
+  // Datos del cliente cuando se llega a reservar desde su fila en Usuarios
+  ({String name, String phone, String note}) _client = _noClient;
+  static const _noClient = (name: '', phone: '', note: '');
   String _userName = '';
   bool _exporting = false;
+  final _alerts = AdminAlertsController();
+  // Lo que se abre al tocar un aviso (el número fuerza a reconstruir la página)
+  AdminAlert? _focus;
+  int _focusSeq = 0;
 
   @override
   void initState() {
@@ -52,6 +63,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
   @override
   void dispose() {
     _refCtrl.dispose();
+    _alerts.dispose();
     super.dispose();
   }
 
@@ -67,6 +79,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
       }
       return;
     }
+    _alerts.start();
     await Future.wait([
       _ctrl.load(),
       _refCtrl.loadCommissions(status: 'requested'),
@@ -133,8 +146,84 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
     nav.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
+  /// Abre la misma pantalla de juego de los usuarios; al volver se refresca.
+  Future<void> _openPlay() async {
+    await Navigator.of(context).pushNamed('/dashboard');
+    if (mounted) await _ctrl.load();
+  }
+
+  void _reserveFor(String name, String phone, String note) => setState(() {
+    _client = (name: name, phone: phone, note: note);
+    _section = _Section.reserve;
+  });
+
+  Future<void> _openAlerts() async {
+    _alerts.load();
+    final picked = await showDialog<AdminAlert>(
+      context: context,
+      // Este contexto está por fuera del tema del panel: sin esto las letras
+      // salen oscuras sobre el fondo oscuro
+      builder: (ctx) => Theme(
+        data: buildWebTheme(),
+        child: Dialog(
+          alignment: Alignment.topRight,
+          insetPadding: const EdgeInsets.all(16),
+          backgroundColor: const Color(0xFF14141C),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 620),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Pendientes por atender',
+                          style: WebPalette.display(
+                            18,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: AdminAlertsView(
+                    ctrl: _alerts,
+                    onOpen: (a) => Navigator.pop(ctx, a),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _focus = picked;
+      _focusSeq++;
+      _client = _noClient;
+      _section = picked.kind == AlertKind.gold
+          ? _Section.players
+          : _Section.referrals;
+    });
+  }
+
   void _go(_Section s) {
-    setState(() => _section = s);
+    setState(() {
+      _section = s;
+      _client = _noClient;
+      _focus = null;
+    });
+    _alerts.load();
     if (s == _Section.overview) {
       _ctrl.load();
       _refCtrl.loadCommissions(status: 'requested');
@@ -156,6 +245,10 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             'Referidos y pagos',
             'Comisiones, retiros y comprobantes',
           ),
+          _Section.reserve => (
+            'Reservar a cliente',
+            'Para alguien que juega sin tener cuenta',
+          ),
         };
 
         final body = switch (_section) {
@@ -166,10 +259,25 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
             onExport: () => _report(ReportFormat.excel),
             onPdfReport: () => _report(ReportFormat.pdf),
           ),
-          _Section.users => AdminUsersPage(ctrl: _ctrl),
+          _Section.users => AdminUsersPage(ctrl: _ctrl, onReserve: _reserveFor),
           _Section.games => AdminGamesPage(ctrl: _ctrl),
-          _Section.players => AdminPlayersPage(ctrl: _ctrl),
-          _Section.referrals => AdminReferralsPage(ctrl: _refCtrl),
+          _Section.players => AdminPlayersPage(
+            key: ValueKey('players$_focusSeq'),
+            ctrl: _ctrl,
+            goldGame: _focus?.gameId,
+          ),
+          _Section.referrals => AdminReferralsPage(
+            key: ValueKey('referrals$_focusSeq'),
+            ctrl: _refCtrl,
+            startInPlans: _focus?.kind == AlertKind.plan,
+          ),
+          _Section.reserve => GuestReserveScreen(
+            key: ValueKey(_client),
+            embedded: true,
+            name: _client.name,
+            phone: _client.phone,
+            note: _client.note,
+          ),
         };
 
         return WebShellLayout(
@@ -183,15 +291,44 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
               'Referidos y pagos',
               badge: pending,
             ),
+            const WebNavItem(
+              Icons.person_add_alt_1_outlined,
+              'Reservar a cliente',
+            ),
+            const WebNavItem(Icons.confirmation_number_outlined, 'Jugar'),
           ],
           selected: _section.index,
-          onSelect: (i) => _go(_Section.values[i]),
+          // "Jugar" va al final y no es una sección
+          onSelect: (i) => i < _Section.values.length
+              ? _go(_Section.values[i])
+              : _openPlay(),
           title: title,
           subtitle: subtitle,
           userName: _userName,
           userRole: 'Administrador',
           onLogout: _logout,
           actions: [
+            ListenableBuilder(
+              listenable: _alerts,
+              builder: (context, _) {
+                final n = _alerts.total;
+                return Badge(
+                  isLabelVisible: n > 0,
+                  backgroundColor: const Color(0xFFC62828),
+                  textColor: Colors.white,
+                  label: Text(n > 99 ? '99+' : '$n'),
+                  child: WebIconButton(
+                    icon: n > 0
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_none_rounded,
+                    tooltip: n == 0
+                        ? 'Avisos: nada pendiente'
+                        : 'Avisos: $n pendientes',
+                    onPressed: _openAlerts,
+                  ),
+                );
+              },
+            ),
             WebIconButton(
               icon: Icons.picture_as_pdf_outlined,
               tooltip: 'Reporte de juegos (PDF)',
@@ -202,9 +339,7 @@ class _WebAdminDashboardState extends State<WebAdminDashboard> {
                   ? Icons.hourglass_top_rounded
                   : Icons.file_download_outlined,
               tooltip: 'Reporte de juegos (Excel)',
-              onPressed: _exporting
-                  ? null
-                  : () => _report(ReportFormat.excel),
+              onPressed: _exporting ? null : () => _report(ReportFormat.excel),
             ),
           ],
           body: body,
@@ -266,6 +401,8 @@ class _Overview extends StatelessWidget {
     return WebPage(
       children: [
         _Welcome(onExport: onExport, onGames: () => onGo(_Section.games)),
+        const SizedBox(height: 22),
+        const PlayModesCard(),
         const SizedBox(height: 22),
         ResponsiveGrid(
           minItemWidth: 220,

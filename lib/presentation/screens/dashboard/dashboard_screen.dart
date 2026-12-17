@@ -1,5 +1,6 @@
 import 'package:base_app/gold/gold_play_view.dart';
 import 'package:flutter/material.dart';
+import 'package:base_app/modes/play_modes.dart';
 import 'widgets/ball_tube.dart';
 import 'widgets/play_button.dart';
 import 'widgets/action_buttons.dart';
@@ -879,6 +880,7 @@ if (digits == 5) {
       );
     }
     return GoldPlayView(
+      onBalanceUsed: () => context.read<ReferralProvider>().load(refresh: true),
       key: ValueKey('gold-$_tabIndex'),
       header: header,
       historyOnly: _tabIndex == 1,
@@ -1200,7 +1202,7 @@ class _ProBadge extends StatelessWidget {
   }
 }
 
-class _GameModeSelector extends StatelessWidget {
+class _GameModeSelector extends StatefulWidget {
   final int digits;
   final int maxDigits;
   final bool disabled;
@@ -1216,6 +1218,46 @@ class _GameModeSelector extends StatelessWidget {
     required this.onChanged,
   });
 
+  @override
+  State<_GameModeSelector> createState() => _GameModeSelectorState();
+}
+
+class _GameModeSelectorState extends State<_GameModeSelector> {
+  static const gold = _GameModeSelector.gold;
+
+  @override
+  void initState() {
+    super.initState();
+    PlayModes.closed.addListener(_followOpenMode);
+    _sync();
+    // El administrador puede cambiarlo en cualquier momento
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) => _sync());
+  }
+
+  Timer? _timer;
+
+  Future<void> _sync() => PlayModes.refresh().then((_) => _followOpenMode());
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    PlayModes.closed.removeListener(_followOpenMode);
+    super.dispose();
+  }
+
+  /// Si lo que se está viendo quedó bloqueado, pasa a una modalidad abierta.
+  void _followOpenMode() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.disabled) return;
+      final closed = PlayModes.closed.value;
+      if (!closed.contains(widget.digits)) return;
+      final plan = [gold, 2, 3, if (widget.maxDigits >= 4) 4, if (widget.maxDigits >= 5) 5];
+      for (final m in plan) {
+        if (!closed.contains(m)) return widget.onChanged(m);
+      }
+    });
+  }
+
   String _label(int d) => switch (d) {
     2 => '2 Cifras',
     3 => '3 Cifras',
@@ -1226,13 +1268,27 @@ class _GameModeSelector extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
-    // Gold no necesita plan: está siempre disponible
-    final entries = [gold, 2, 3, if (maxDigits >= 4) 4, if (maxDigits >= 5) 5];
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: PlayModes.closed,
+    builder: (context, closed, _) => _menu(closed),
+  );
+
+  Widget _menu(Set<int> closed) {
+    final digits = widget.digits;
+    final disabled = widget.disabled;
+    // Gold no necesita plan
+    final entries = [
+      gold,
+      2,
+      3,
+      if (widget.maxDigits >= 4) 4,
+      if (widget.maxDigits >= 5) 5,
+    ];
 
     return PopupMenuButton<int>(
       enabled: !disabled,
-      onSelected: onChanged,
+      onOpened: PlayModes.refresh,
+      onSelected: widget.onChanged,
       offset: const Offset(0, 44),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
@@ -1243,6 +1299,7 @@ class _GameModeSelector extends StatelessWidget {
           .map(
             (d) => PopupMenuItem<int>(
               value: d,
+              enabled: !closed.contains(d),
               child: Row(
                 children: [
                   if (d == digits)
@@ -1252,10 +1309,17 @@ class _GameModeSelector extends StatelessWidget {
                     )
                   else
                     const SizedBox(width: 24),
+                  if (closed.contains(d))
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Icon(Icons.lock_outline, size: 15, color: Color(0xFF8A8A8A)),
+                    ),
                   Text(
                     _label(d),
                     style: TextStyle(
-                      color: d == digits
+                      color: closed.contains(d)
+                          ? const Color(0xFF8A8A8A)
+                          : d == digits
                           ? const Color(0xFFB8860B)
                           : const Color(0xFF1A1A1A),
                       fontWeight: d == digits ? FontWeight.w700 : FontWeight.w500,

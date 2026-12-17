@@ -225,11 +225,7 @@ class ReferralsApi {
       _join('/api/me/referrals/payouts/summary?currency=${Uri.encodeComponent(currency)}'),
     );
 
-    final safeTokenHead = (token == null)
-        ? 'null'
-        : (token.length > 12 ? token.substring(0, 12) : token);
     debugPrint('[referrals_api] baseUrl=$baseUrl');
-    debugPrint('[referrals_api] token(head)=$safeTokenHead...');
 
     final res = await http
         .get(

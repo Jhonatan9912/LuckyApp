@@ -60,6 +60,11 @@ class AuthRepository {
       if (newAccess != null && newAccess.isNotEmpty) {
         // Actualiza solo el access token persistido
         await session.updateAccessToken(newAccess);
+        // El servidor entrega uno nuevo de vez en cuando: así no vence en uso
+        final renewed = res['refresh_token']?.toString();
+        if (renewed != null && renewed.isNotEmpty) {
+          await session.saveSession(refreshToken: renewed);
+        }
         return newAccess;
       }
     } catch (_) {

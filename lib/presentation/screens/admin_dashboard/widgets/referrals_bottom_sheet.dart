@@ -3,6 +3,7 @@ import 'package:base_app/core/utils/time12.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:base_app/core/ui/dialogs.dart' show AppSnackBars;
 import 'package:flutter/material.dart';
+import 'package:base_app/balance/client_balances_screen.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/referrals_controller.dart';
 import 'package:base_app/data/api/admin_referrals_api.dart';
 import 'package:base_app/data/api/api_service.dart';
@@ -618,6 +619,8 @@ class _SummaryTab extends StatelessWidget {
         ),
 
         const SizedBox(height: 12),
+        const ReferralMoneyShortcuts(),
+        const SizedBox(height: 4),
         const _SectionTitle('Top Referidos'),
         const SizedBox(height: 8),
         if (top.isEmpty)
@@ -1597,7 +1600,10 @@ class _Badge extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: Theme.of(
             context,
-          ).textTheme.labelSmall?.copyWith(color: Colors.orange),
+          ).textTheme.labelSmall?.copyWith(
+            color: const Color(0xFF7A5200),
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );

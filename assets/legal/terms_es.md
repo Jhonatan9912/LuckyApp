@@ -1,5 +1,5 @@
 # Términos y Condiciones de Uso de la Aplicación Método CAMO
-_Última actualización: 30 de noviembre de 2026_
+_Última actualización: 3 de diciembre de 2026_
 
 **Propietario/Operador:** Carlos Andrés Muñoz Ordóñez (NIT 80180047-8)  
 **Ámbito:** Usuarios en Colombia  
@@ -37,6 +37,16 @@ Incluye:
 **Cierre de reservas (todos los juegos):** desde la fecha y hora programadas del sorteo (hora de Colombia) no se pueden reservar, cambiar ni liberar números hasta que se publique el ganador.
 
 **Sorteo aplazado o cancelado (todos los juegos):** si un sorteo no se realiza en la fecha prevista, el organizador informará cuándo se hará. Esté pendiente de los avisos de la Aplicación.
+
+**Cierre a la hora del sorteo:** llegada la fecha y hora programadas no se pueden hacer ni cambiar reservas, modificar los números de los jugadores, aprobar pagos de Gold, ni reprogramar o eliminar un juego con jugadores. Las reservas Gold que sigan pendientes solo pueden rechazarse.
+
+**Reservas hechas por el administrador a clientes sin cuenta:** el administrador puede reservar números a nombre de una persona que no tiene cuenta, cuando ella se lo pide. Esa persona no inicia sesión ni juega por sí misma; si luego crea su cuenta con el mismo teléfono, el administrador puede pasarle sus reservas tras confirmar su identidad. Aplican las mismas reglas del juego.
+
+**Modalidades abiertas:** el organizador decide qué modalidades (Gold, 2, 3, 4 cifras o Quinta) se pueden jugar en cada momento. Las bloqueadas no admiten reservas nuevas; las reservas ya hechas se conservan. Tener un plan no garantiza que su modalidad esté abierta todo el tiempo.
+
+**Uso del saldo de comisiones:** el saldo disponible por referidos puede usarse para pagar reservas Gold (quedan aprobadas al instante) o para pedir una suscripción pagada, que el administrador activa; mientras tanto ese valor queda apartado y, si se rechaza, vuelve a estar disponible. Lo usado se descuenta del saldo, no es reembolsable una vez aprobado y genera la comisión de referido que corresponda a cualquier compra pagada. El retiro en dinero conserva su monto mínimo.
+
+**Participación del administrador:** quienes administran la aplicación también pueden participar en los juegos, incluida la modalidad Gold, sin pagar suscripción, y sus reservas Gold quedan confirmadas al hacerlas, sin generar comisiones de referidos. El administrador registra el número ganador publicado por la lotería indicada en cada juego, y el resultado se puede verificar con esa lotería.
 
 ## 2.1. Modalidad Gold
 En Gold el Usuario **paga dinero** para participar con los números que escoge:
@@ -147,8 +157,15 @@ Nos reservamos la suspensión ante usos ilegales, acoso o spam.
 ## 7. Juego responsable
 Los juegos de azar conllevan **riesgos financieros** y de **adicción**. Participe responsablemente. Si necesita ayuda, contacte líneas de apoyo (p. ej., **Línea Amiga 1-8000-112-200**) o programas autorizados por Coljuegos.
 
-## 8. Reembolsos (planes pagos)
-Para planes pagos, los **reembolsos** se procesarán **solo** si el servicio **no se ha iniciado** o por **fallas técnicas** atribuibles a la Aplicación. Solicitudes dentro de los **5 días hábiles** posteriores al pago. No se reembolsan **apuestas** realizadas en casas externas.
+## 8. Política de devoluciones
+- **Plazo:** la devolución se debe pedir dentro de los **3 días calendario (72 horas)** siguientes al pago. **Pasado ese plazo no se hacen devoluciones.**
+- **Cuándo procede (dentro del plazo):** si el servicio **no se ha usado** (por ejemplo, un plan con el que no se han reservado números), por **fallas técnicas** de la Aplicación que impidieron usarlo, o por un **cobro duplicado o equivocado**.
+- **Cuándo no procede:** planes que ya se usaron, reservas Gold **confirmadas**, saldo de comisiones ya usado y **apuestas** realizadas en casas externas.
+- **Reservas Gold no confirmadas:** si pagó y su reserva fue rechazada, se le devuelve lo pagado.
+- **Cómo pedirla:** escriba a **carloscamo_1981@yahoo.com** con su nombre, teléfono, fecha y soporte del pago.
+- **Compras en Google Play:** además de esta política, Google puede resolver devoluciones según sus propias reglas. Cuando se devuelve una compra, se retira el plan y se anula la comisión de referido que aún no se haya pagado.
+- **Retracto:** por tratarse de servicios relacionados con **apuestas y loterías**, **no aplica el derecho de retracto** (artículo 47 de la Ley 1480 de 2011).
+- **Derechos del consumidor:** esta política **no limita los demás derechos que la ley colombiana reconoce y que no se pueden renunciar**, como la garantía y la reversión del pago.
 
 ## 9. Propiedad intelectual
 Todos los derechos de **Método CAMO** (código, diseño, marcas, contenido) pertenecen a **Carlos Andrés Muñoz Ordóñez**. Se otorga una **licencia limitada** para uso personal. Prohibido **copiar, modificar o comercializar** la Aplicación.

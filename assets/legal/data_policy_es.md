@@ -1,5 +1,5 @@
 # Política de Tratamiento de Datos Personales (Habeas Data)
-_Última actualización: 28 de octubre de 2026_
+_Última actualización: 3 de diciembre de 2026_
 
 **Responsable del Tratamiento:** Carlos Andrés Muñoz Ordóñez  
 **Aplicación/Servicio:** Método CAMO  
@@ -29,6 +29,15 @@ Esta Política describe cómo recolectamos, usamos, almacenamos y protegemos los
 - **Datos de medios de pago** utilizados para recibir comisiones (sin almacenar información sensible de tarjetas).
 
 > No recolectamos **datos sensibles** salvo obligación legal.
+
+---
+
+## 2-bis. Clientes sin cuenta
+Cuando una persona le pide al administrador que reserve números a su nombre sin crear una cuenta, tratamos únicamente su **nombre**, su **número de teléfono**, los **números reservados**, el estado del pago y una **nota** de gestión del cliente.
+- **Autorización:** antes de registrar sus datos, el administrador debe informarle esta Política y obtener su autorización.
+- **Finalidad:** gestionar su participación, verificar el pago y contactarla, incluido el aviso y la entrega de premios.
+- La nota **no debe contener datos sensibles** ni información ajena a esa gestión.
+- La persona tiene los mismos derechos de la sección 5 (conocer, actualizar, rectificar y solicitar la supresión) y puede ejercerlos por los canales de contacto de esta Política.
 
 ---
 
@@ -169,4 +178,4 @@ Resumen:
 ## 14. Contacto
 **Correo:** [luckyapp25@gmail.com](mailto:luckyapp25@gmail.com)  
 **Responsable:** Carlos Andrés Muñoz Ordóñez  
-**Versión:** 28/10/2026
+**Versión:** 03/12/2026

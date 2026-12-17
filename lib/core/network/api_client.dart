@@ -201,7 +201,6 @@ class ApiClient {
         appLogger.d({
           'event': 'refresh_res',
           'status': res.statusCode,
-          'body': res.body,
         });
       }
 

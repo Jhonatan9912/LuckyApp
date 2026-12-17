@@ -11,7 +11,7 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool isLoggedIn;
   final Future<void> Function() onLogout;
   final DashboardController ctrl; // 👈 nuevo
-  final VoidCallback onBellTap;    // 👈 NO nulo
+  final VoidCallback onBellTap; // 👈 NO nulo
 
   const DashboardAppBar({
     super.key,
@@ -27,13 +27,19 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Solo si se llegó desde el panel admin. No sirve canPop(): también da true
+    // mientras hay una ventana abierta encima.
+    final fromAdmin = ModalRoute.of(context)?.isFirst == false;
     return AppBar(
       automaticallyImplyLeading: false,
-      leading: IconButton(
-        icon: const Icon(Icons.help_outline),
-        tooltip: 'Ayuda',
-        onPressed: onHelp,
-      ),
+      // Si se llegó desde el panel admin, hay flecha para volver
+      leading: fromAdmin
+          ? const BackButton()
+          : IconButton(
+              icon: const Icon(Icons.help_outline),
+              tooltip: 'Ayuda',
+              onPressed: onHelp,
+            ),
       title: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
         duration: const Duration(milliseconds: 800),
@@ -43,12 +49,17 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
             shaderCallback: (bounds) => const LinearGradient(
               colors: [Color(0xFFD4AF37), Color(0xFFF5C842), Color(0xFFD4AF37)],
             ).createShader(bounds),
-            child: Text(
-              'Sorteo en Vivo',
-              style: GoogleFonts.montserrat(
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-                letterSpacing: 0.5,
+            // En celulares angostos se achica en vez de cortarse
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                // Desde el panel admin hay un botón más: título corto
+                fromAdmin ? 'Jugar' : 'Sorteo en Vivo',
+                style: GoogleFonts.montserrat(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -60,8 +71,16 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
       iconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
       actionsIconTheme: const IconThemeData(color: Color(0xFFD4AF37)),
       actions: [
+        if (fromAdmin)
+          IconButton(
+            icon: const Icon(Icons.help_outline),
+            tooltip: 'Ayuda',
+            onPressed: onHelp,
+          ),
         if (isLoggedIn) ...[
-          Center(child: WinStarsBadge(wins: ctrl.wins, size: 15, showEmpty: true)),
+          Center(
+            child: WinStarsBadge(wins: ctrl.wins, size: 15, showEmpty: true),
+          ),
           NotificationIcon(
             unreadCount: ctrl.unreadCount,
             onPressed: onBellTap, // ✅ único onPressed, no nulo

@@ -136,8 +136,7 @@ Future<void> main() async {
       try {
         // Inicializa FCM (puede tardar un poco). Si falla, no rompe la app.
         await FcmMessaging.I.initialize();
-        final t = await FirebaseMessaging.instance.getToken();
-        debugPrint('[MAIN] FCM token (direct): $t');
+        await FirebaseMessaging.instance.getToken();
 
         // Lanza operaciones sin bloquear (no usamos await)
         unawaited(subs.configureBilling());

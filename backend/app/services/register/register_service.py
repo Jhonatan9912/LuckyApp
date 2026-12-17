@@ -53,8 +53,8 @@ def register_user(data):
         return {'ok': False, 'error': 'Número de celular inválido'}, 400
     if len(email) > 255 or not _EMAIL_RE.match(email):
         return {'ok': False, 'error': 'Correo inválido'}, 400
-    if not (6 <= len(raw_password) <= 128):
-        return {'ok': False, 'error': 'La contraseña debe tener entre 6 y 128 caracteres'}, 400
+    if not (8 <= len(raw_password) <= 128):
+        return {'ok': False, 'error': 'La contraseña debe tener entre 8 y 128 caracteres'}, 400
     today = datetime.utcnow().date()
     if birthdate > today or birthdate.year < 1900:
         return {'ok': False, 'error': 'Fecha de nacimiento inválida'}, 400
@@ -84,7 +84,8 @@ def register_user(data):
     referral_code = _rc.upper() if _rc else None
 
     # 4) Unicidad
-    phone_exists = db.session.query(User.id).filter_by(phone=phone).first() is not None
+    phone_exists = db.session.query(User.id).filter(
+        User.phone == phone, text('users.is_guest IS NOT TRUE')).first() is not None
     ident_exists = db.session.query(User.id).filter_by(identification_number=identification_number).first() is not None
     email_exists = db.session.query(User.id).filter_by(email=email).first() is not None
     if phone_exists or ident_exists or email_exists:
@@ -120,7 +121,8 @@ def register_user(data):
         if referral_code:
             # comparamos en MAYÚSCULAS en ambos lados
             referrer = db.session.query(User).filter(
-                func.upper(User.public_code) == referral_code
+                func.upper(User.public_code) == referral_code,
+                text("users.is_guest IS NOT TRUE"),
             ).first()
 
             if not referrer:

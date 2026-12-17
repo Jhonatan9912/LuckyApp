@@ -484,8 +484,17 @@ Future<List<Map<String, dynamic>>> loadAllGames({
     }
 
     if (res.statusCode != 200 && res.statusCode != 204) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+      throw Exception(_serverMessage(res.statusCode, res.body));
     }
+  }
+
+  /// El mensaje en español del servidor, si viene; si no, el error crudo.
+  String _serverMessage(int status, String body) {
+    try {
+      final message = (json.decode(body) as Map)['message'];
+      if (message is String && message.isNotEmpty) return message;
+    } catch (_) {}
+    return 'HTTP $status: $body';
   }
 
   Future<GameRow?> updateGame(int gameId, GameEdit input) async {
@@ -510,7 +519,7 @@ Future<List<Map<String, dynamic>>> loadAllGames({
     }
 
     if (res.statusCode != 200) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+      throw Exception(_serverMessage(res.statusCode, res.body));
     }
 
     final Map<String, dynamic> data =

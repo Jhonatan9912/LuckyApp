@@ -53,6 +53,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
   VoidCallback? _subsListener;
   SubscriptionProvider? _subs;
   String _userName = '';
+  bool _isAdmin = false;
 
   @override
   void initState() {
@@ -76,6 +77,7 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
       subs.addListener(_subsListener!);
       _subsListener!();
       unawaited(_loadUserName());
+      unawaited(_loadRole());
       await _hydrate();
     });
   }
@@ -87,6 +89,16 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
       final me = await context.read<AuthApi>().me(token);
       if (mounted) setState(() => _userName = (me['name'] ?? '').toString());
     } catch (_) {}
+  }
+
+  Future<void> _loadRole() async {
+    final admin = await SessionManager().getRoleId() == 1;
+    if (mounted) setState(() => _isAdmin = admin);
+  }
+
+  void _backToAdmin() {
+    final nav = Navigator.of(context);
+    nav.canPop() ? nav.pop() : nav.pushReplacementNamed('/admin');
   }
 
   Future<void> _hydrate() async {
@@ -407,6 +419,8 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
 
         final body = switch (_section) {
           _Section.play when _gold => GoldPlayView(
+            onBalanceUsed: () =>
+                context.read<ReferralProvider>().load(refresh: true),
             header: PlayerModeBar(
               digits: PlayerModeBar.gold,
               maxDigits: subs.maxDigits ?? 0,
@@ -447,9 +461,13 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
             const WebNavItem(Icons.groups_2_outlined, 'Referidos'),
             const WebNavItem(Icons.workspace_premium_outlined, 'Mi plan'),
             const WebNavItem(Icons.help_outline_rounded, 'Ayuda'),
+            if (_isAdmin)
+              const WebNavItem(Icons.arrow_back_rounded, 'Panel admin'),
           ],
           selected: _section.index,
           onSelect: (i) {
+            // "Panel admin" va al final y no es una sección del jugador
+            if (i >= _Section.values.length) return _backToAdmin();
             setState(() => _section = _Section.values[i]);
             if (_section == _Section.history) _ctrl.loadHistory();
             if (_section == _Section.referrals) {
@@ -459,7 +477,9 @@ class _WebPlayerDashboardState extends State<WebPlayerDashboard> {
           title: title,
           subtitle: subtitle,
           userName: _userName,
-          userRole: subs.isPremium
+          userRole: _isAdmin
+              ? 'Administrador'
+              : subs.isPremium
               ? (subs.isTrial ? 'Prueba gratuita' : 'Jugador PRO')
               : 'Jugador',
           onLogout: _logout,

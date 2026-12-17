@@ -46,7 +46,6 @@ class AuthApi {
         appLogger.d({
           'event': 'login_response',
           'status': res.statusCode,
-          'body': res.body,
         });
       } else {
         appLogger.d({'event': 'login_response', 'status': res.statusCode});
@@ -632,15 +631,7 @@ class AuthApi {
           )
           .timeout(const Duration(seconds: 10));
 
-      if (kDebugMode) {
-        appLogger.d({
-          'event': 'refresh_response',
-          'status': res.statusCode,
-          'body': res.body,
-        });
-      } else {
-        appLogger.d({'event': 'refresh_response', 'status': res.statusCode});
-      }
+      appLogger.d({'event': 'refresh_response', 'status': res.statusCode});
 
       dynamic body;
       try {

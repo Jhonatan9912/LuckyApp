@@ -44,10 +44,6 @@ class NotificationsProvider extends ChangeNotifier {
     _refreshSub =
         FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
       _currentToken = token;
-      if (kDebugMode) {
-        debugPrint('[NotificationsProvider] onTokenRefresh: $token');
-      }
-
       // Si el usuario está autenticado, re-registra token en backend
       if (await _isAuthenticated()) {
         await _safeRegisterToken(token);

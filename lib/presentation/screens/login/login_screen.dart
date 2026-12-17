@@ -56,7 +56,7 @@ Image.asset(
                   style: GoogleFonts.montserrat(
                     fontSize: 32,
                     fontWeight: FontWeight.bold,
-                    color: Colors.amber[800],
+                    color: const Color(0xFF9A5B00),
                   ),
                 ),
                 const SizedBox(height: 10),

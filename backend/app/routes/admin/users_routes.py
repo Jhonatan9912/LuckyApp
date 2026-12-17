@@ -11,6 +11,7 @@ from app.services.admin.users_service import (
     delete_user,
     UserHasActiveGames,
 )
+from app.services.admin.guests_service import is_guest
 from app.subscriptions.service import expire_all_stale
 
 # ---------------------------------------------------------------------
@@ -133,6 +134,10 @@ def update_user_role(user_id):
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "role_id es requerido"}), 400
 
+    if is_guest(user_id):
+        return jsonify({"ok": False,
+                        "error": "Un cliente sin registrar no puede tener rol"}), 400
+
     exists = db.session.execute(
         text("SELECT 1 FROM roles WHERE id=:rid"), {"rid": new_role_id}
     ).scalar()
@@ -169,6 +174,11 @@ def admin_users_delete(user_id: int):
 
     if int(role_id) != 1:
         return jsonify({"ok": False, "error": "Solo administradores"}), 403
+
+    # Evita quedarse sin acceso al panel por un clic en la fila propia
+    if str(user_id) == str(get_jwt_identity()):
+        return jsonify({"ok": False,
+                        "error": "No puedes eliminar tu propia cuenta desde Usuarios."}), 409
 
     try:
         ok = delete_user(user_id)

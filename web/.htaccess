@@ -12,11 +12,9 @@
     # Desactiva APIs del navegador que la app no usa.
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()"
 
-    # --- Content-Security-Policy (OPCIONAL) ---
-    # Flutter Web + google_fonts + la API de Railway. Está comentada porque una
-    # CSP mal ajustada puede dejar el sitio en blanco: actívala y PRUEBA la web
-    # (login, fuentes, llamadas a la API) antes de darla por buena.
-    # Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://luckyapp-production-ca29.up.railway.app https://fonts.gstatic.com https://fonts.googleapis.com; worker-src 'self' blob:; frame-ancestors 'none'"
+    # Content-Security-Policy: de dónde puede cargar y a dónde puede llamar la
+    # web. Si se agrega un servicio externo (o cambia la API), añadirlo aquí.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://www.gstatic.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; connect-src 'self' blob: data: https://luckyapp-production-ca29.up.railway.app https://www.gstatic.com https://fonts.gstatic.com https://fonts.googleapis.com https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 </IfModule>
 
 # Dominio canónico: fuerza HTTPS y quita "www" (cambiemostumundo.com).

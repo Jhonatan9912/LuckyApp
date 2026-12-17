@@ -91,7 +91,39 @@
       };
     })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- Las versiones anteriores instalaban un "service worker" que guardaba la
+       app y mezclaba archivos viejos con nuevos tras cada despliegue ("No se
+       pudo cargar", varios F5). Se retira junto con lo que guardó y se arranca. -->
+  <script>
+    (function () {
+      function start() {
+        var s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js';
+        s.async = true;
+        document.body.appendChild(s);
+      }
+      if (!('serviceWorker' in navigator)) return start();
+      var controlled = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.getRegistrations().then(function (list) {
+        if (!list.length) return false;
+        return Promise.all(list.map(function (r) { return r.unregister(); }))
+          .then(function () {
+            if (!window.caches) return;
+            return Promise.all(['flutter-app-cache', 'flutter-temp-cache',
+              'flutter-app-manifest'].map(function (n) { return caches.delete(n); }));
+          })
+          .then(function () { return true; });
+      }).then(function (removed) {
+        // Si esta página aún la servía el anterior, se recarga una sola vez
+        if (removed && controlled && !sessionStorage.getItem('sw_removed')) {
+          sessionStorage.setItem('sw_removed', '1');
+          location.reload();
+        } else {
+          start();
+        }
+      }).catch(start);
+    })();
+  </script>
 
   <!-- Aviso de cookies (esenciales + Google Analytics) -->
   <style>

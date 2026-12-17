@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:base_app/balance/balance_cards.dart';
 import 'package:provider/provider.dart';
 import 'package:base_app/presentation/providers/referral_provider.dart';
 import 'package:base_app/presentation/widgets/referrals/referral_kpis.dart';
@@ -28,26 +29,31 @@ class ReferralsTab extends StatelessWidget {
 
               const SizedBox(height: 4),
               Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: UseBalanceCard(onChanged: () => p.load(refresh: true)),
+              ),
+              Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
                   'Últimos referidos',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
 
               if (p.items.isEmpty && !p.loading) ...[
                 Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 24,
+                  ),
                   child: Text(
                     'Aún no tienes referidos.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(color: Colors.black54),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: Colors.black54),
                   ),
                 ),
               ] else ...[

@@ -63,6 +63,10 @@ const _faqs = [
     'Cada comisión queda retenida 3 días para evitar fraudes o reembolsos. Después pasa a "Disponible".',
   ),
   (
+    '¿Puedo pedir la devolución de un pago?',
+    'Sí, dentro de los 3 días siguientes al pago y si no has usado el servicio, hubo una falla de la aplicación o un cobro duplicado. Después de 3 días no se hacen devoluciones. Esto no limita tus derechos como consumidor. El detalle está en los Términos, sección 8.',
+  ),
+  (
     '¿Desde cuánto puedo retirar?',
     'Cuando acumules al menos \$100.000 COP disponibles se habilita el botón "Solicitar retiro".',
   ),

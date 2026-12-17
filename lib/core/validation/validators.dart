@@ -17,11 +17,11 @@ class Validators {
     return null;
   }
 
-  /// Valida contraseña mínima de 6 (ajusta a tu política)
+  /// Valida contraseña nueva: mínimo 8 (igual que el servidor)
   static String? password(String? value) {
     final v = (value ?? '').trim();
     if (v.isEmpty) return 'Ingresa tu nueva contraseña.';
-    if (v.length < 6) return 'La contraseña debe tener al menos 6 caracteres.';
+    if (v.length < 8) return 'La contraseña debe tener al menos 8 caracteres.';
     return null;
   }
 }

@@ -2,6 +2,7 @@
 import 'package:base_app/core/utils/time12.dart';
 import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:flutter/material.dart';
+import 'package:base_app/modes/play_modes.dart';
 import 'package:flutter/services.dart';
 
 import 'package:base_app/core/ui/dialogs.dart';
@@ -107,6 +108,22 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
     return moment.isBefore(DateTime.now());
   }
 
+  /// Ya llegó la hora del sorteo: solo queda publicar el ganador.
+  bool _drawPassed(GameRow g) {
+    final d = DateTime.tryParse(g.playedDate);
+    if (d == null) return false;
+    final p = g.playedTime.split(':');
+    final timed = p.length >= 2;
+    final moment = DateTime(
+      d.year,
+      d.month,
+      d.day,
+      timed ? int.tryParse(p[0]) ?? 0 : 23,
+      timed ? int.tryParse(p[1]) ?? 0 : 59,
+    );
+    return !moment.isAfter(DateTime.now());
+  }
+
   List<GameRow> get _rows {
     final q = _search.text.trim().toLowerCase();
     return _all.where((g) {
@@ -205,10 +222,14 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
           : g.winningNumber.toString().padLeft(g.digits, '0'),
     );
 
+    final passed = _drawPassed(g);
+
     final ok = await showWebModal<bool>(
       context,
-      title: 'Editar juego #${g.id}',
-      subtitle: '${_mode(g.digits)} · ${g.playersCount} jugadores',
+      title: passed ? 'Publicar ganador · #${g.id}' : 'Editar juego #${g.id}',
+      subtitle: passed
+          ? 'Ya llegó la hora del sorteo: la programación no se puede cambiar'
+          : '${_mode(g.digits)} · ${g.playersCount} jugadores',
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
           String fmtDate(DateTime? d) => d == null
@@ -239,12 +260,13 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                     child: Text('Otra (escribir nombre)'),
                   ),
                 ],
-                onChanged: (v) => setLocal(() => lotteryId = v),
+                onChanged: passed ? null : (v) => setLocal(() => lotteryId = v),
               ),
               if (lotteryId == custom) ...[
                 const SizedBox(height: 14),
                 TextField(
                   controller: customName,
+                  enabled: !passed,
                   decoration: const InputDecoration(
                     labelText: 'Nombre de la lotería',
                   ),
@@ -271,17 +293,19 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                         fmtDate(date),
                         style: WebPalette.body(14, color: WebPalette.text),
                       ),
-                      onPressed: () async {
-                        final now = DateTime.now();
-                        final p = await showDatePicker(
-                          context: ctx,
-                          initialDate: date ?? now,
-                          firstDate: DateTime(now.year - 1),
-                          lastDate: DateTime(now.year + 2),
-                          locale: const Locale('es', 'CO'),
-                        );
-                        if (p != null) setLocal(() => date = p);
-                      },
+                      onPressed: passed
+                          ? null
+                          : () async {
+                              final now = DateTime.now();
+                              final p = await showDatePicker(
+                                context: ctx,
+                                initialDate: date ?? now,
+                                firstDate: DateTime(now.year - 1),
+                                lastDate: DateTime(now.year + 2),
+                                locale: const Locale('es', 'CO'),
+                              );
+                              if (p != null) setLocal(() => date = p);
+                            },
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -303,13 +327,15 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
                         fmtTime(time),
                         style: WebPalette.body(14, color: WebPalette.text),
                       ),
-                      onPressed: () async {
-                        final p = await showTimePicker12(
-                          context: ctx,
-                          initialTime: time ?? TimeOfDay.now(),
-                        );
-                        if (p != null) setLocal(() => time = p);
-                      },
+                      onPressed: passed
+                          ? null
+                          : () async {
+                              final p = await showTimePicker12(
+                                context: ctx,
+                                initialTime: time ?? TimeOfDay.now(),
+                              );
+                              if (p != null) setLocal(() => time = p);
+                            },
                     ),
                   ),
                 ],
@@ -361,17 +387,19 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
 
     setState(() => _busyId = g.id);
     try {
-      await widget.ctrl.updateGame(
-        g.id,
-        GameEdit(
-          lotteryId: isCustom ? null : lotteryId,
-          customLotteryName: isCustom && customName.text.trim().isNotEmpty
-              ? customName.text.trim()
-              : null,
-          playedDate: newDate ?? (g.playedDate.isEmpty ? null : g.playedDate),
-          playedTime: newTime ?? (g.playedTime.isEmpty ? null : g.playedTime),
-        ),
-      );
+      if (!passed) {
+        await widget.ctrl.updateGame(
+          g.id,
+          GameEdit(
+            lotteryId: isCustom ? null : lotteryId,
+            customLotteryName: isCustom && customName.text.trim().isNotEmpty
+                ? customName.text.trim()
+                : null,
+            playedDate: newDate ?? (g.playedDate.isEmpty ? null : g.playedDate),
+            playedTime: newTime ?? (g.playedTime.isEmpty ? null : g.playedTime),
+          ),
+        );
+      }
       if (winning != null && winning != g.winningNumber) {
         await widget.ctrl.setGameWinner(g.id, winning);
       }
@@ -392,6 +420,15 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
   }
 
   Future<void> _delete(GameRow g) async {
+    if (g.playersCount > 0 && (g.winningNumber != null || _drawPassed(g))) {
+      await WebAlerts.dialog(
+        title: 'No se puede eliminar',
+        message:
+            'Ya llegó la hora del sorteo y el juego tiene jugadores: se conserva.',
+        tone: AlertTone.warning,
+      );
+      return;
+    }
     final ok = await AppDialogs.confirmPlain(
       context: context,
       title: 'Eliminar juego',
@@ -434,6 +471,8 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
 
     return WebPage(
       children: [
+        const PlayModesCard(),
+        const SizedBox(height: 22),
         // Los totales de arriba incluyen Gold; en su vista no se muestran
         if (_mode_ != _gold)
           ResponsiveGrid(

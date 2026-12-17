@@ -8,6 +8,8 @@ from app.services.gold.gold_report import add_gold_games, any_detail
 from app.security.guards import current_user_id, protect_blueprint_admin
 from app.db.database import db  # <- tu SQLAlchemy()
 from app.services.admin.games_service import (
+    LOCKED_MESSAGE,
+    PAST_MESSAGE,
     list_games,
     list_lotteries,
     update_game,
@@ -165,7 +167,9 @@ def admin_update_game(game_id: int):
         return jsonify({"ok": True, "item": item}), 200
     except ValueError as e:
         if str(e) == "GAME_LOCKED":
-            return jsonify({"error": "GAME_LOCKED"}), 409
+            return jsonify({"error": "GAME_LOCKED", "message": LOCKED_MESSAGE}), 409
+        if str(e) == "SCHEDULE_IN_PAST":
+            return jsonify({"error": "SCHEDULE_IN_PAST", "message": PAST_MESSAGE}), 409
         return _server_error(request.endpoint or "")
     except Exception:
         return _server_error(request.endpoint or "")
@@ -221,6 +225,10 @@ def admin_delete_game(game_id: int):
         if not deleted:
             return jsonify({"error": "Game not found"}), 404
         return ("", 204)
+    except ValueError as e:
+        if str(e) == "GAME_LOCKED":
+            return jsonify({"error": "GAME_LOCKED", "message": LOCKED_MESSAGE}), 409
+        return _server_error(request.endpoint or "")
     except Exception:
         return _server_error(request.endpoint or "")
     finally:

@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:base_app/core/config/links.dart';
+import 'package:base_app/modes/play_modes.dart';
 import 'package:base_app/core/utils/lottery_number_format.dart';
 import 'package:base_app/presentation/providers/referral_provider.dart';
 import 'package:base_app/presentation/providers/subscription_provider.dart';
@@ -139,7 +140,7 @@ class PlayerPlayPage extends StatelessWidget {
 // ───────────────────────── Modalidad ─────────────────────────
 
 /// Selector de modalidad: lo comparten los juegos de cifras y Gold.
-class PlayerModeBar extends StatelessWidget {
+class PlayerModeBar extends StatefulWidget {
   /// Valor del selector para Gold.
   static const gold = 0;
 
@@ -157,9 +158,65 @@ class PlayerModeBar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  State<PlayerModeBar> createState() => _PlayerModeBarState();
+}
+
+class _PlayerModeBarState extends State<PlayerModeBar> {
+  @override
+  void initState() {
+    super.initState();
+    PlayModes.closed.addListener(_followOpenMode);
+    _sync();
+    // El administrador puede cambiarlo en cualquier momento
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) => _sync());
+  }
+
+  Timer? _timer;
+
+  Future<void> _sync() => PlayModes.refresh().then((_) => _followOpenMode());
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    PlayModes.closed.removeListener(_followOpenMode);
+    super.dispose();
+  }
+
+  /// Si lo que se está viendo quedó bloqueado, pasa a una modalidad abierta.
+  void _followOpenMode() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.disabled) return;
+      final closed = PlayModes.closed.value;
+      if (!closed.contains(widget.digits)) return;
+      for (final m in playModeNames.keys) {
+        if (!closed.contains(m)) return widget.onChanged(m);
+      }
+    });
+  }
+
+  Future<void> _select(int mode) async {
+    if (PlayModes.closed.value.contains(mode)) await PlayModes.refresh();
+    if (!mounted) return;
+    if (!PlayModes.closed.value.contains(mode)) return widget.onChanged(mode);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${playModeNames[mode]} está bloqueado. Ahora se juega: '
+          '${PlayModes.openNames}.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: PlayModes.closed,
+    builder: (context, closed, _) => _bar(closed),
+  );
+
+  Widget _bar(Set<int> closed) {
     const options = [
-      (gold, 'Gold'),
+      (PlayerModeBar.gold, 'Gold'),
       (2, '2 cifras'),
       (3, '3 cifras'),
       (4, '4 cifras'),
@@ -181,23 +238,25 @@ class PlayerModeBar extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              'Elige a qué quieres jugar.',
+              closed.isEmpty
+                  ? 'Elige a qué quieres jugar.'
+                  : 'Ahora se juega: ${PlayModes.openNames}.',
               style: WebPalette.body(13.5),
             ),
           ],
         ),
         IgnorePointer(
-          ignoring: disabled,
+          ignoring: widget.disabled,
           child: Opacity(
-            opacity: disabled ? 0.5 : 1,
+            opacity: widget.disabled ? 0.5 : 1,
             child: WebSegmented<int>(
               options: options,
-              value: digits,
+              value: widget.digits,
               locked: {
                 for (final (d, _) in options)
-                  if (d >= 4 && d > maxDigits) d,
+                  if (closed.contains(d) || (d >= 4 && d > widget.maxDigits)) d,
               },
-              onChanged: onChanged,
+              onChanged: _select,
             ),
           ),
         ),
@@ -595,7 +654,7 @@ class _PlanCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             pro
-                ? 'Puedes jugar hasta ${maxD == 5 ? 'Quinta (5 cifras)' : '${maxD ?? 3} cifras'}. Vence: ${_fmt(subs.expiresAt)}'
+                ? 'Puedes jugar hasta ${maxD == 5 ? 'Quinta (5 cifras)' : '${maxD ?? 3} cifras'}. ${(subs.expiresAt?.year ?? 0) >= 2099 ? 'Sin vencimiento' : 'Vence: ${_fmt(subs.expiresAt)}'}.'
                 : 'Puedes ver la vista previa del juego. Activa un plan para reservar números.',
             style: WebPalette.body(13.5),
           ),

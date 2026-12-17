@@ -1,8 +1,14 @@
 // lib/presentation/screens/admin_dashboard/admin_dashboard_screen.dart
 
+import 'package:base_app/admin_guests/guest_actions.dart';
 import 'package:base_app/core/ui/dialogs.dart';
+import 'package:base_app/admin_alerts/admin_alerts.dart';
+import 'package:base_app/balance/balance_cards.dart';
+import 'package:base_app/gold/gold_admin_view.dart';
 import 'package:flutter/material.dart';
+import 'package:base_app/modes/play_modes.dart';
 import 'logic/admin_dashboard_controller.dart';
+import 'widgets/admin_play_button.dart';
 import 'widgets/kpi_grid.dart';
 import 'widgets/loans_by_month_chart.dart';
 import 'package:base_app/data/session/session_manager.dart';
@@ -28,6 +34,7 @@ class AdminDashboardScreen extends StatefulWidget {
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   late final AdminDashboardController ctrl;
   late final ReferralsController _refCtrl;
+  final _alerts = AdminAlertsController();
 
   @override
   void initState() {
@@ -55,6 +62,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       if (mounted) Navigator.of(context).maybePop();
       return;
     }
+    _alerts.start();
     await ctrl.load();
     if (mounted) setState(() {});
   }
@@ -258,24 +266,96 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (mounted) setState(() {});
   }
 
-  void _openReferralsSheet() async {
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const DefaultTabController(
-        length: 3, // Resumen / Comisiones / Pagos
-        child: ReferralsBottomSheet(
-          onPaySelected: null,
-          onOpenUser: null,
-          onToggleSelectCommission: null,
-          onMarkAsPaid: null,
+  Future<void> _openAlerts() async {
+    _alerts.load();
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (alertsContext) => Scaffold(
+          appBar: AppBar(title: const Text('Pendientes por atender')),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: AdminAlertsView(
+                  ctrl: _alerts,
+                  onOpen: (a) => _openAlert(alertsContext, a),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
     await ctrl.load();
     await _refCtrl.loadCommissions(status: 'requested');
+    if (mounted) setState(() {});
+  }
+
+  /// Lleva al sitio donde se resuelve; al volver, la lista se actualiza.
+  Future<void> _openAlert(BuildContext from, AdminAlert a) async {
+    switch (a.kind) {
+      case AlertKind.withdrawal:
+        await _showReferralsSheet(from, initialTab: 1);
+      case AlertKind.plan:
+        await Navigator.of(from).push(
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('Suscripciones con saldo')),
+              body: const SingleChildScrollView(
+                padding: EdgeInsets.all(16),
+                child: BalanceRequestsCard(),
+              ),
+            ),
+          ),
+        );
+      case AlertKind.gold:
+        await Navigator.of(from).push(
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('Reservas Gold')),
+              body: SafeArea(
+                child: GoldAdminView(
+                  section: GoldSection.players,
+                  initialGameId: a.gameId,
+                ),
+              ),
+            ),
+          ),
+        );
+    }
+    await _alerts.load();
+  }
+
+  Future<void> _showReferralsSheet(BuildContext from, {int initialTab = 0}) =>
+      showModalBottomSheet(
+        context: from,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => DefaultTabController(
+          length: 3, // Resumen / Comisiones / Pagos
+          initialIndex: initialTab,
+          child: const ReferralsBottomSheet(
+            onPaySelected: null,
+            onOpenUser: null,
+            onToggleSelectCommission: null,
+            onMarkAsPaid: null,
+          ),
+        ),
+      );
+
+  void _openReferralsSheet() async {
+    await _showReferralsSheet(context);
+    await _alerts.load();
+    await ctrl.load();
+    await _refCtrl.loadCommissions(status: 'requested');
+    if (mounted) setState(() {});
+  }
+
+  /// Abre la misma pantalla de juego de los usuarios; al volver se refresca.
+  Future<void> _openPlay() async {
+    await Navigator.of(context).pushNamed('/dashboard');
+    await ctrl.load();
     if (mounted) setState(() {});
   }
 
@@ -293,7 +373,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             colors: [Color(0xFFD4AF37), Color(0xFFF5C842), Color(0xFFD4AF37)],
           ).createShader(bounds),
           child: Text(
-            'Tablero Admin',
+            'Admin',
             style: theme.textTheme.titleLarge?.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -310,6 +390,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           onPressed: _openFaq,
         ),
         actions: [
+          AdminBell(ctrl: _alerts, onPressed: _openAlerts),
           IconButton(
             tooltip: 'Reporte de juegos (PDF)',
             icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -387,6 +468,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           onPlayersTap: _openPlayersSheet,
                           onReferralsTap: _openReferralsSheet,
                         ),
+                        const SizedBox(height: 16),
+                        const PlayModesCard(),
+                        const SizedBox(height: 16),
+                        AdminPlayButton(onPressed: _openPlay),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
+                          label: const Text('Reservar a un cliente sin cuenta'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                          ),
+                          onPressed: () async {
+                            await openGuestReserve(context);
+                            await ctrl.load();
+                            if (mounted) setState(() {});
+                          },
+                        ),
                         const SizedBox(height: 24),
                       ],
                     ),
@@ -402,6 +500,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   void dispose() {
+    _alerts.dispose();
     _refCtrl.dispose();
     super.dispose();
   }

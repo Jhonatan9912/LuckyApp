@@ -89,8 +89,8 @@ def reset_confirm():
 
     if not reset_token or not new_password:
         return jsonify({"error": "Token y nueva contraseña requeridos"}), 400
-    if len(new_password) < 6:
-        return jsonify({"error": "La contraseña debe tener mínimo 6 caracteres"}), 400
+    if len(new_password) < 8:
+        return jsonify({"error": "La contraseña debe tener mínimo 8 caracteres"}), 400
     if len(new_password) > 128:
         return jsonify({"error": "La contraseña es demasiado larga (máx. 128)"}), 400
     if _confirm_blocked():
@@ -167,8 +167,8 @@ def alias_reset_confirm():
 
     if not reset_token or not new_password:
         return jsonify({"error": "Token y nueva contraseña requeridos"}), 400
-    if len(new_password) < 6:
-        return jsonify({"error": "La contraseña debe tener mínimo 6 caracteres"}), 400
+    if len(new_password) < 8:
+        return jsonify({"error": "La contraseña debe tener mínimo 8 caracteres"}), 400
     if len(new_password) > 128:
         return jsonify({"error": "La contraseña es demasiado larga (máx. 128)"}), 400
     if _confirm_blocked():

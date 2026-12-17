@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Optional, Dict, Any
 
 from app.db.database import db
+from app.security.guards import is_admin
 from app.subscriptions.models import UserSubscription
 from app.subscriptions.google_play_client import build_android_publisher
 import os
@@ -52,13 +53,18 @@ def _catalog_get(key: str) -> dict:
 
 def _map_gp_state_to_key(subscription_state: str, auto_renewing: Optional[bool]) -> str:
     """Normaliza estado de Google → clave interna del catálogo."""
-    s = (subscription_state or "").upper()
+    s = (subscription_state or "").upper().removeprefix("SUBSCRIPTION_STATE_")
+    # Sin cobro confirmado no hay plan
+    if s == "PENDING":
+        return "on_hold"
+    if s in ("EXPIRED", "PENDING_PURCHASE_CANCELED", "UNSPECIFIED"):
+        return "expired"
     if s in ("IN_GRACE_PERIOD", "GRACE"):
         return "grace"
     if s in ("ON_HOLD",):
         return "on_hold"
     if s in ("PAUSED",):
-        return "paused"
+        return "on_hold"  # la base no admite "paused"
     if auto_renewing is False:
         return "canceled"
     return "active"
@@ -383,7 +389,22 @@ def expire_all_stale() -> int:
     return updated
 
 
-def get_status(user_id: Optional[int]) -> SubscriptionStatus:
+def get_status(user_id: Optional[int], admin_access: bool = True) -> SubscriptionStatus:
+    """
+    Estado de la suscripción. El administrador juega todos los modos sin pagar;
+    con admin_access=False se devuelve solo lo que realmente tiene contratado.
+    """
+    if admin_access and user_id and is_admin(int(user_id)):
+        return SubscriptionStatus(
+            user_id=int(user_id),
+            entitlement="pro",
+            is_premium=True,
+            expires_at=_NO_EXPIRY.isoformat(),
+            status="active",
+            reason="admin",
+            plan="ultra",
+            max_digits=5,
+        )
     if not user_id:
         return SubscriptionStatus(
             user_id=None,
@@ -709,6 +730,70 @@ def _owner_of_purchase_token(purchase_token: str) -> Optional[int]:
     return int(row.user_id) if row is not None else None
 
 
+APP_PACKAGE = "com.tuempresa.base_app"
+
+
+def _safe_package(requested: str | None) -> str:
+    """Solo la app propia: una compra de otra aplicación no activa nada aquí."""
+    configured = (os.environ.get("GOOGLE_PLAY_PACKAGE_NAME") or "").strip()
+    if requested and requested in (configured, APP_PACKAGE):
+        return requested
+    return configured or APP_PACKAGE
+
+
+_PURCHASE_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS purchase_token_owners (
+        purchase_token TEXT PRIMARY KEY,
+        user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    # Las compras ya registradas conservan su dueño (la más antigua gana)
+    """
+    INSERT INTO purchase_token_owners (purchase_token, user_id)
+    SELECT DISTINCT ON (purchase_token) purchase_token, user_id
+    FROM (
+        SELECT purchase_token, referred_user_id AS user_id, event_time AS at
+          FROM referral_commissions
+         WHERE source = 'google_play' AND purchase_token NOT LIKE '%#uso-%'
+        UNION ALL
+        SELECT purchase_token, user_id, created_at
+          FROM user_subscriptions WHERE platform = 'google_play'
+    ) seen
+    WHERE purchase_token <> ''
+      AND EXISTS (SELECT 1 FROM users u WHERE u.id = seen.user_id)
+    ORDER BY purchase_token, at
+    ON CONFLICT DO NOTHING
+    """,
+)
+
+
+def ensure_purchase_schema(app) -> None:
+    with app.app_context():
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text("SELECT pg_advisory_xact_lock(7332)"))
+                for sql in _PURCHASE_SCHEMA:
+                    conn.exec_driver_sql(sql.replace("%", "%%"))
+        except Exception:
+            app.logger.exception("ensure_purchase_schema failed")
+
+
+def _claim_purchase_token(purchase_token: str, user_id: int) -> None:
+    db.session.execute(text("""
+        INSERT INTO purchase_token_owners (purchase_token, user_id)
+        VALUES (:t, :u) ON CONFLICT (purchase_token) DO NOTHING
+    """), {"t": purchase_token, "u": user_id})
+    owner = db.session.execute(text(
+        "SELECT user_id FROM purchase_token_owners WHERE purchase_token = :t"),
+        {"t": purchase_token}).scalar()
+    if int(owner) != int(user_id):
+        db.session.rollback()
+        _log_event("subs_sync_token_owned", user_id=user_id, owner=owner)
+        raise PurchaseOwnedByOtherUser()
+
+
 def sync_purchase(
     user_id: int,
     product_id: str,
@@ -734,7 +819,7 @@ def sync_purchase(
         sub = UserSubscription(user_id=int(user_id), entitlement="pro")
 
     # === VALIDACIÓN REAL CON GOOGLE (sustituye el bloque DEMO) ===
-    package_name = package_name or os.environ.get('GOOGLE_PLAY_PACKAGE_NAME', 'com.tu.paquete')
+    package_name = _safe_package(package_name)
     purchase_token = (verification_data or '').strip()
     if purchase_token.startswith('gp:'):
         purchase_token = purchase_token[3:]
@@ -774,6 +859,7 @@ def sync_purchase(
         SUBS_SYNC_ERR.inc()
         raise Exception('Google Play: respuesta sin lineItems')
 
+    _claim_purchase_token(purchase_token, int(user_id))
     li = _pick_line_item(line_items)
 
     # Intenta tomar el inicio de línea desde Google (v2 puede venir en ms o RFC3339)
@@ -799,6 +885,23 @@ def sync_purchase(
     product_id_gp = li.get('productId') or (gp.get('latestOrder') or {}).get('productId') or ""
 
     status_str, is_premium_flag = _decide_status(state_raw, auto_ren, expiry_dt)
+
+    # Otra compra sin cobro (pendiente, vieja o vencida) no pisa un plan vigente
+    current_end = _to_aware_utc(sub.expires_at) if sub.id else None
+    if (not is_premium_flag and sub.id and sub.purchase_token != purchase_token
+            and sub.is_premium and current_end and current_end > now):
+        db.session.commit()  # la compra queda anotada a nombre de su dueño
+        _log_event("subs_sync_ignored", user_id=user_id, state=state_raw)
+        return {
+            "ok": True,
+            "userId": int(user_id),
+            "entitlement": "pro",
+            "isPremium": True,
+            "status": sub.status,
+            "expiresAt": current_end.isoformat(),
+            "since": None,
+            "autoRenewing": bool(sub.auto_renewing),
+        }
 
     sub.status = status_str
     _set_attr(sub, ["is_premium", "is_active"], is_premium_flag)  # compat
@@ -866,6 +969,13 @@ def rtdn_handle(purchase_token: str, package_name: str | None = None,
             from app.services.referrals.payouts_service import reject_commissions_for_token
             rejected = reject_commissions_for_token(purchase_token, voided_order_id)
             _log_event("rtdn_refund_rejected", purchase_token=purchase_token, rejected=rejected)
+            owner = _owner_of_purchase_token(purchase_token)
+            if owner is not None:
+                try:
+                    sync_purchase(owner, "", "", purchase_token, package_name=package_name)
+                except Exception as e:
+                    db.session.rollback()
+                    _log_event("rtdn_refund_resync_err", err=str(e))
             return {"ok": True, "refund": True, "rejected": rejected}
         except Exception as e:
             db.session.rollback()
@@ -941,7 +1051,7 @@ def reconcile_subscriptions(batch_size: int = 100, days_ahead: int = 2) -> Dict[
             skipped += 1
             continue
 
-        package_name = pkg or 'com.tu.paquete'  # fallback
+        package_name = pkg or APP_PACKAGE
 
         try:
             gp = service.purchases().subscriptionsv2().get(

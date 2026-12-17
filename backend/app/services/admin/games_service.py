@@ -56,6 +56,22 @@ WHERE g.id = %(id)s
 FOR UPDATE
 """
 
+# Llegó la hora del sorteo (hora de Colombia). Igual que en reservas y jugadores:
+# con fecha y sin hora, cierra al terminar ese día.
+_SQL_DRAW_PASSED_OR_WON = """
+SELECT g.winning_number IS NOT NULL OR COALESCE(
+    g.scheduled_date + COALESCE(g.scheduled_time, TIME '23:59:59')
+        <= (NOW() AT TIME ZONE 'America/Bogota'), FALSE),
+  EXISTS (SELECT 1 FROM public.game_numbers n WHERE n.game_id = g.id)
+FROM public.games g
+WHERE g.id = %(id)s
+FOR UPDATE
+"""
+
+LOCKED_MESSAGE = ("Ya llegó la hora del sorteo: el juego no se puede reprogramar "
+                  "ni eliminar. Solo puedes publicar el ganador.")
+PAST_MESSAGE = "La fecha y hora del sorteo deben ser posteriores a este momento."
+
 # ---------- listados ----------
 SQL_LIST_NOQ = """
 SELECT
@@ -240,6 +256,32 @@ def update_game(conn, game_id: int,
         new_date   = scheduled_date if scheduled_date is not None else old_date
         new_time   = scheduled_time if scheduled_time is not None else old_time
         new_winner = winning_number if winning_number is not None else old_winner
+
+        def _day(v):
+            return str(v or "")[:10]
+
+        def _hour(v):
+            parts = str(v or "").split(":")
+            return f"{int(parts[0]):02d}:{parts[1][:2]}" if len(parts) > 1 else ""
+
+        moved = _day(new_date) != _day(old_date) or _hour(new_time) != _hour(old_time)
+        rescheduled = (moved or new_lottery_id != old_lottery_id
+                       or new_lottery_name != old_lottery_name)
+        if rescheduled:
+            # Después de la hora del sorteo no se cambia nada de la programación
+            cur.execute(_SQL_DRAW_PASSED_OR_WON, {"id": game_id})
+            if cur.fetchone()[0]:
+                conn.rollback()
+                raise ValueError("GAME_LOCKED")
+        if moved and new_date is not None:
+            # Una hora ya pasada dejaría el juego cerrado sin poder corregirlo
+            cur.execute("""
+                SELECT %(d)s::date + COALESCE(%(t)s::time, TIME '23:59:59')
+                       <= (NOW() AT TIME ZONE 'America/Bogota')
+            """, {"d": new_date, "t": new_time})
+            if cur.fetchone()[0]:
+                conn.rollback()
+                raise ValueError("SCHEDULE_IN_PAST")
 
         # 4) Actualizar
         cur.execute("""
@@ -600,6 +642,12 @@ def _send_pushes_in_background(pushes: list) -> None:
 # ---------- eliminar ----------
 def delete_game(conn, game_id: int) -> int:
     with conn.cursor() as cur:
+        # Con jugadores y la hora cumplida (o ganador) el juego se conserva
+        cur.execute(_SQL_DRAW_PASSED_OR_WON, {"id": game_id})
+        row = cur.fetchone()
+        if row and row[0] and row[1]:
+            conn.rollback()
+            raise ValueError("GAME_LOCKED")
         cur.execute("DELETE FROM public.games WHERE id = %(id)s", {"id": game_id})
         deleted = cur.rowcount
     conn.commit()

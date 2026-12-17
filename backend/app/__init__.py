@@ -28,8 +28,13 @@ def create_app():
     # La app móvil no usa CORS, así que esto solo afecta a navegadores.
     cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
     if not cors_origins:
-        cors_origins = "*"
-        app.logger.warning("CORS_ORIGINS no definido: se permite cualquier origen.")
+        # Sin configurar: solo la web propia y la copia local de desarrollo
+        cors_origins = [
+            "https://cambiemostumundo.com",
+            "https://www.cambiemostumundo.com",
+            r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+        ]
+        app.logger.warning("CORS_ORIGINS no definido: solo cambiemostumundo.com y local.")
     CORS(
         app,
         resources={
@@ -125,6 +130,14 @@ def create_app():
     ensure_gold_tables(app)
     from app.services.account.account_service import ensure_account_schema
     ensure_account_schema(app)
+    from app.services.admin.guests_service import ensure_guest_schema
+    ensure_guest_schema(app)
+    from app.services.referrals.balance_service import ensure_balance_schema
+    ensure_balance_schema(app)
+    from app.services.games.modes_service import ensure_modes_schema
+    ensure_modes_schema(app)
+    from app.subscriptions.service import ensure_purchase_schema
+    ensure_purchase_schema(app)
 
     @jwt.token_in_blocklist_loader
     def _is_token_revoked(jwt_header, jwt_payload):
@@ -159,6 +172,9 @@ def create_app():
     @app.errorhandler(413)
     def _too_large(_e):
         return {"ok": False, "error": "Archivo o petición demasiado grande"}, 413
+
+    from app.security.input_guard import install_input_guard
+    install_input_guard(app)
 
     # Registra TODOS los blueprints desde routes/__init__.py
     register_routes(app)

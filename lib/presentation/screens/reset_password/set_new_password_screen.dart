@@ -210,7 +210,7 @@ class _SetNewPasswordScreenState extends State<SetNewPasswordScreen> {
               onPressed: _loading ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.amber[800],
-                foregroundColor: Colors.white,
+                foregroundColor: const Color(0xFF0A0A0A),
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(30),

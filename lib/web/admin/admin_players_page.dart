@@ -18,7 +18,9 @@ import 'package:base_app/core/utils/lottery_number_format.dart';
 
 class AdminPlayersPage extends StatefulWidget {
   final AdminDashboardController ctrl;
-  const AdminPlayersPage({super.key, required this.ctrl});
+  /// Abre directo en las reservas de este juego Gold.
+  final int? goldGame;
+  const AdminPlayersPage({super.key, required this.ctrl, this.goldGame});
 
   @override
   State<AdminPlayersPage> createState() => _AdminPlayersPageState();
@@ -27,10 +29,10 @@ class AdminPlayersPage extends StatefulWidget {
 class _AdminPlayersPageState extends State<AdminPlayersPage> {
   final _search = TextEditingController();
   String _state = 'active';
-  int? _digits; // filtro de modalidad
+  late int? _digits = widget.goldGame == null ? null : _gold; // modalidad
   int? _game; // un juego en concreto; null = todos
   static const _gold = 0; // Gold tiene su propia lista, con los pagos
-  int? _goldGame; // juego Gold que se abre desde la lista general
+  late int? _goldGame = widget.goldGame; // juego Gold que se abre
   List<PlayerRow> _all = [];
   int _total = 0;
   bool _loading = true;

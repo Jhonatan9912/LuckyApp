@@ -3,6 +3,8 @@ import 'package:base_app/core/ui/dialogs.dart'
     as custom; // 👈 usa tus diálogos bonitos
 import 'dart:async';
 
+import 'package:base_app/admin_guests/guest_actions.dart';
+
 import 'package:base_app/presentation/widgets/wins/win_stars.dart';
 
 class UsersBottomSheet extends StatefulWidget {
@@ -46,6 +48,7 @@ final Future<Map<String, dynamic>> Function(int userId, String productId)? onMan
 class _UsersBottomSheetState extends State<UsersBottomSheet> {
   List<UserRow> _all = [];
   String _q = '';
+  bool? _guests; // null: todos; false: registrados; true: sin registrar
   bool _loading = true;
 
   int? _editingUserId; // id del usuario en edición (null si ninguno)
@@ -519,19 +522,94 @@ bool _hasActivePro(UserRow u) {
 }
 
 
+  /// Cliente sin cuenta: no tiene rol ni plan; solo juega por el administrador.
+  Widget _guestCard(UserRow u) => Card(
+    margin: const EdgeInsets.symmetric(vertical: 6),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(u.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text('📞 ${u.phone} · ${u.code}'),
+          const Text(
+            'Sin registrar · puede jugar (lo reserva el administrador)',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (u.note.isNotEmpty) Text('Nota: ${u.note}'),
+          if (u.matchUserId != null)
+            Text('Ya creó su cuenta: ${u.matchUserName}'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.add_circle_outline),
+                label: const Text('Reservar'),
+                onPressed: () async {
+                  await openGuestReserve(
+                    context,
+                    name: u.name,
+                    phone: u.phone,
+                    note: u.note,
+                  );
+                  if (mounted) _refresh();
+                },
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.sticky_note_2_outlined),
+                label: const Text('Datos y nota'),
+                onPressed: () async {
+                  final saved = await editGuest(
+                    context,
+                    id: u.id,
+                    name: u.name,
+                    phone: u.phone,
+                    note: u.note,
+                  );
+                  if (saved && mounted) _refresh();
+                },
+              ),
+              if (u.matchUserId != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.merge_rounded),
+                  label: const Text('Pasar a su cuenta'),
+                  onPressed: () async {
+                    final done = await linkGuest(
+                      context,
+                      guestId: u.id,
+                      guestName: u.name,
+                      userId: u.matchUserId!,
+                      userName: u.matchUserName ?? '',
+                    );
+                    if (done && mounted) _refresh();
+                  },
+                ),
+              TextButton.icon(
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Eliminar'),
+                onPressed: _deletingId == u.id ? null : () => _confirmDelete(u),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final filtered = _q.isEmpty
-        ? _all
-        : _all
-              .where(
-                (u) =>
-                    u.name.toLowerCase().contains(_q.toLowerCase()) ||
-                    u.phone.contains(_q) ||
-                    u.code.toLowerCase().contains(_q.toLowerCase()) ||
-                    u.role.toLowerCase().contains(_q.toLowerCase()),
-              )
-              .toList();
+    final filtered = _all
+        .where(
+          (u) =>
+              (_guests == null || u.isGuest == _guests) &&
+              (_q.isEmpty ||
+                  u.name.toLowerCase().contains(_q.toLowerCase()) ||
+                  u.phone.contains(_q) ||
+                  u.code.toLowerCase().contains(_q.toLowerCase()) ||
+                  u.role.toLowerCase().contains(_q.toLowerCase())),
+        )
+        .toList();
 
     return DraggableScrollableSheet(
       expand: false,
@@ -583,6 +661,22 @@ bool _hasActivePro(UserRow u) {
               ),
             ),
             const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (value, label) in const [
+                  (null, 'Todos'),
+                  (false, 'Registrados'),
+                  (true, 'Sin registrar'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _guests == value,
+                    onSelected: (_) => setState(() => _guests = value),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
 
             Expanded(
               child: _loading
@@ -595,6 +689,7 @@ bool _hasActivePro(UserRow u) {
                       itemCount: filtered.length,
                       itemBuilder: (_, i) {
                         final u = filtered[i];
+                        if (u.isGuest) return _guestCard(u);
                         final isEditing = _editingUserId == u.id;
 final rawStatus = (u.subscriptionStatus ?? '');
 final showStatus =
@@ -810,6 +905,14 @@ class UserRow {
   /// Victorias acumuladas (estrellas de ganador).
   final int wins;
 
+  /// Cliente sin cuenta al que el administrador le reserva números.
+  final bool isGuest;
+  final String note;
+
+  /// Cuenta que ese cliente creó con el mismo teléfono, si la hay.
+  final int? matchUserId;
+  final String? matchUserName;
+
   const UserRow({
     required this.id,
     required this.name,
@@ -825,6 +928,10 @@ class UserRow {
     this.referredByName,
     this.referredByCode,
     this.wins = 0,
+    this.isGuest = false,
+    this.note = '',
+    this.matchUserId,
+    this.matchUserName,
   });
 
   factory UserRow.fromJson(Map<String, dynamic> j) {
@@ -846,6 +953,10 @@ class UserRow {
       referredByName: j['referred_by_name'] as String?,
       referredByCode: j['referred_by_code'] as String?,
       wins: (j['wins'] as num?)?.toInt() ?? 0,
+      isGuest: j['is_guest'] == true,
+      note: (j['admin_note'] ?? '') as String,
+      matchUserId: (j['match_user_id'] as num?)?.toInt(),
+      matchUserName: j['match_user_name'] as String?,
     );
   }
 

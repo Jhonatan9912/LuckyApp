@@ -176,6 +176,13 @@ class GoldApi {
     return data;
   }
 
+  /// Para otros módulos del administrador que usan el mismo manejo de errores.
+  Future<Map<String, dynamic>> request(
+    String method,
+    String path, [
+    Map<String, dynamic>? body,
+  ]) => _send(method, path, body);
+
   static Map<String, dynamic> _map(dynamic v) =>
       Map<String, dynamic>.from(v as Map);
 
@@ -187,13 +194,18 @@ class GoldApi {
   Future<Map<String, dynamic>> state() async =>
       _map((await _send('GET', '/gold/state'))['data']);
 
-  Future<void> reserve(List<int> numbers, int total, List<int> prizes) =>
-      _send('POST', '/gold/reserve', {
-        'numbers': numbers,
-        'total': total,
-        'prize': prizes.first,
-        'prizes': prizes,
-      });
+  Future<void> reserve(
+    List<int> numbers,
+    int total,
+    List<int> prizes, {
+    bool useBalance = false,
+  }) => _send('POST', '/gold/reserve', {
+    'numbers': numbers,
+    'total': total,
+    'prize': prizes.first,
+    'prizes': prizes,
+    if (useBalance) 'use_balance': true,
+  });
 
   // Administrador
   Future<Map<String, dynamic>?> settings() async {

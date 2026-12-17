@@ -506,26 +506,37 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                 GoldBalls(t['numbers'] as List, size: 38),
                 const SizedBox(height: 8),
                 Text(
-                  '${goldMoney(t['amount'])} · Reservó '
+                  '${goldMoney(t['amount'])}'
+                  '${t['paid_with_balance'] == true ? ' (pagó con saldo)' : ''}'
+                  ' · Reservó '
                   '${_colombiaTime('${t['created_at']}')}',
                 ),
                 if (t['status'] == 'pending' && game['closed'] != true) ...[
                   const SizedBox(height: 10),
+                  if (game['draw_passed'] == true)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Ya llegó la hora del sorteo: solo se puede rechazar.',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   Wrap(
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: goldGreen,
-                          foregroundColor: Colors.white,
+                      if (game['draw_passed'] != true)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: goldGreen,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.check_rounded),
+                          label: const Text('Pagó'),
+                          onPressed: _busy
+                              ? null
+                              : () => _review(t, approve: true),
                         ),
-                        icon: const Icon(Icons.check_rounded),
-                        label: const Text('Pagó'),
-                        onPressed: _busy
-                            ? null
-                            : () => _review(t, approve: true),
-                      ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: goldRed,
@@ -596,11 +607,12 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                   runSpacing: 8,
                   children: [
                     if (g['closed'] != true) ...[
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.event_available_rounded),
-                        label: const Text('Programar sorteo'),
-                        onPressed: _busy ? null : () => _schedule(g),
-                      ),
+                      if (g['draw_passed'] != true)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.event_available_rounded),
+                          label: const Text('Programar sorteo'),
+                          onPressed: _busy ? null : () => _schedule(g),
+                        ),
                       FilledButton.icon(
                         icon: const Icon(Icons.emoji_events_outlined),
                         label: Text(
@@ -619,12 +631,9 @@ class _GoldAdminViewState extends State<GoldAdminView> {
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
-                      'Para publicar los ganadores, primero aprueba o rechaza los '
-                      'pagos pendientes.',
-                      style: TextStyle(
-                        color: goldOrange,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      'Para publicar los ganadores, primero resuelve los pagos '
+                      'pendientes.',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
               ],

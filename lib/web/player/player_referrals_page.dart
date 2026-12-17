@@ -1,5 +1,6 @@
 // lib/web/player/player_referrals_page.dart
 import 'package:flutter/material.dart';
+import 'package:base_app/balance/balance_cards.dart';
 import 'package:provider/provider.dart';
 
 import 'package:base_app/data/api/referrals_api.dart';
@@ -151,6 +152,8 @@ class PlayerReferralsPage extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 22),
+        UseBalanceCard(onChanged: () => refs.load(refresh: true)),
         const SizedBox(height: 22),
         WebPanel(
           title: 'Personas que invitaste',

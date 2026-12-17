@@ -56,7 +56,7 @@ def _has_pending_commissions(user_id: int) -> bool:
             SELECT 1
               FROM public.referral_commissions rc
              WHERE rc.referrer_user_id = :uid
-               AND rc.status IN ('available', 'pending', 'in_withdrawal')
+               AND rc.status IN ('available', 'pending', 'in_withdrawal', 'in_use')
              LIMIT 1
         """), {"uid": int(user_id)}).first()
         return row is not None
@@ -72,7 +72,7 @@ def _has_active_paid_subscription(user_id: int) -> bool:
     """True solo si hay una suscripción de PAGO activa (no una prueba gratuita)."""
     try:
         from app.subscriptions.service import get_status
-        st = get_status(user_id)
+        st = get_status(user_id, admin_access=False)
         return bool(getattr(st, "is_premium", False) and not getattr(st, "is_trial", False))
     except Exception:
         log.exception("subscription check failed uid=%s", user_id)

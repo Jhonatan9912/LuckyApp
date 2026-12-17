@@ -29,7 +29,7 @@ class CommissionRequest {
         v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
 
     DateTime asDate(dynamic v) =>
-        v is DateTime ? v : DateTime.parse(v.toString());
+        v is DateTime ? v : DateTime.parse(v.toString()).toLocal();
 
     return CommissionRequest(
       id: asInt(j['id'] ?? j['request_id']),

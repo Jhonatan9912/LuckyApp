@@ -23,7 +23,9 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _bootstrap();
+    // ModalRoute.of(context) no se puede usar dentro de initState: en debug
+    // lanza un error y la app se queda cargando.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
   Future<void> _bootstrap() async {

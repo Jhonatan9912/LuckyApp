@@ -16,6 +16,7 @@ const Set<String> kWebFullWidthRoutes = {
   '/registro',
   '/dashboard',
   '/admin',
+  '/admin/reservar',
   '/restablecer',
   '/terminos',
   '/datos',

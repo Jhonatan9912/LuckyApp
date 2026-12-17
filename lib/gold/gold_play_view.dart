@@ -15,11 +15,15 @@ class GoldPlayView extends StatefulWidget {
   /// pantalla que los demás juegos.
   final Widget? header;
   final bool historyOnly;
+
+  /// Para refrescar el saldo que se muestra fuera de esta vista.
+  final VoidCallback? onBalanceUsed;
   const GoldPlayView({
     super.key,
     this.api,
     this.header,
     this.historyOnly = false,
+    this.onBalanceUsed,
   });
 
   @override
@@ -96,6 +100,11 @@ class _GoldPlayViewState extends State<GoldPlayView> {
     final payment = state['payment'] as Map<String, dynamic>;
     final numbers = _selected.toList()..sort();
 
+    if (state['auto_approved'] == true) {
+      await _reserveApproved(numbers, total, prizes);
+      return;
+    }
+
     final ok = await _paymentDialog(
       title: '¿Reservar estos números?',
       note: '${goldNumbers(numbers)}\nNo podrás cambiarlos ni cancelarlos.',
@@ -134,6 +143,103 @@ class _GoldPlayViewState extends State<GoldPlayView> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Reserva del administrador: queda confirmada, sin datos de consignación.
+  Future<void> _reserveApproved(
+    List<int> numbers,
+    int total,
+    List<int> prizes,
+  ) async {
+    final ok = await AppDialogs.confirmPlain(
+      context: context,
+      title: '¿Reservar estos números?',
+      message:
+          '${goldNumbers(numbers)}\nQuedan reservados de inmediato y no podrás '
+          'cambiarlos.',
+      okText: 'Sí, reservar',
+      icon: Icons.check_circle_outline,
+    );
+    if (!ok || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await _api.reserve(numbers, total, prizes);
+      _selected.clear();
+      await _load();
+    } on GoldException catch (e) {
+      await _load();
+      if (!mounted) return;
+      await AppDialogs.error(
+        context: context,
+        title: 'No se pudo reservar',
+        message: e.message,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Reserva pagada con el saldo de comisiones: queda aprobada al instante.
+  Future<void> _reserveWithBalance() async {
+    final state = _state!;
+    final total = (state['total'] as num).toInt();
+    final prizes = goldPrizes(state);
+    final balance = (state['balance'] as num).toInt();
+    final numbers = _selected.toList()..sort();
+    final ok = await AppDialogs.confirmPlain(
+      context: context,
+      title: '¿Pagar con tu saldo?',
+      message:
+          '${goldNumbers(numbers)}\nSe descuentan ${goldMoney(total)} de tu '
+          'saldo (te quedan ${goldMoney(balance - total)}). Quedan reservados '
+          'de inmediato y no podrás cambiarlos ni pedir el dinero de vuelta.',
+      okText: 'Sí, pagar con saldo',
+      icon: Icons.account_balance_wallet_outlined,
+    );
+    if (!ok || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await _api.reserve(numbers, total, prizes, useBalance: true);
+      widget.onBalanceUsed?.call();
+      _selected.clear();
+      await _load();
+    } on GoldException catch (e) {
+      await _load();
+      if (!mounted) return;
+      await AppDialogs.error(
+        context: context,
+        title: 'No se pudo reservar',
+        message: e.message,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Solo aparece para quien tiene saldo; se activa si alcanza para todo.
+  Widget _balanceOption(Map<String, dynamic> state) {
+    final balance = (state['balance'] as num?)?.toInt() ?? 0;
+    if (balance <= 0) return const SizedBox.shrink();
+    final enough = balance >= (state['total'] as num);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+          onPressed: enough && _selected.length == 5 && !_busy
+              ? _reserveWithBalance
+              : null,
+          label: Text(
+            enough
+                ? 'Pagar con mi saldo (tienes ${goldMoney(balance)})'
+                : 'Tu saldo (${goldMoney(balance)}) no alcanza para pagar',
+          ),
+        ),
+      ),
+    );
   }
 
   Future<bool?> _paymentDialog({
@@ -319,6 +425,11 @@ class _GoldPlayViewState extends State<GoldPlayView> {
               const SizedBox(height: 10),
               GoldBalls(ticket['numbers'] as List),
               const SizedBox(height: 10),
+              if (ticket['paid_with_balance'] == true)
+                const Text(
+                  'Pagado con tu saldo.',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
               Text(switch (status) {
                 'approved' =>
                   'Pago confirmado. Tus números ya están reservados. '
@@ -347,11 +458,12 @@ class _GoldPlayViewState extends State<GoldPlayView> {
       ],
       if (ticket == null || status == 'rejected')
         if (game['accepting'] != true)
-          const GoldBox(
+          GoldBox(
             tint: goldRed,
             child: Text(
-              'Las reservas de este juego ya cerraron porque llegó la hora '
-              'del sorteo. Podrás jugar cuando se anuncie el ganador.',
+              state['mode_closed'] as String? ??
+                  'Las reservas de este juego ya cerraron porque llegó la hora '
+                      'del sorteo. Podrás jugar cuando se anuncie el ganador.',
             ),
           )
         else ...[
@@ -400,33 +512,43 @@ class _GoldPlayViewState extends State<GoldPlayView> {
             heightFactor: 1,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${numbers.length} de 5 · Total '
-                          '${goldMoney(state['total'])}',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${numbers.length} de 5 · Total '
+                              '${goldMoney(state['total'])}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              numbers.isEmpty
+                                  ? 'Toca los números'
+                                  : goldNumbers(numbers),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                        Text(
-                          numbers.isEmpty
-                              ? 'Toca los números'
-                              : goldNumbers(numbers),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: numbers.length == 5 && !_busy
+                            ? _reserve
+                            : null,
+                        child: Text(_busy ? 'Reservando…' : 'Reservar'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  FilledButton(
-                    onPressed: numbers.length == 5 && !_busy ? _reserve : null,
-                    child: Text(_busy ? 'Reservando…' : 'Reservar'),
-                  ),
+                  _balanceOption(state),
                 ],
               ),
             ),

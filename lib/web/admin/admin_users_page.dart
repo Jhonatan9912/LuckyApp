@@ -1,6 +1,7 @@
 // lib/web/admin/admin_users_page.dart
 import 'package:flutter/material.dart';
 
+import 'package:base_app/admin_guests/guest_actions.dart';
 import 'package:base_app/core/ui/dialogs.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/logic/admin_dashboard_controller.dart';
 import 'package:base_app/presentation/screens/admin_dashboard/widgets/users_bottom_sheet.dart'
@@ -25,11 +26,18 @@ const _plans = [
   ('cmu_suscripcion', 'Quinta · 5 cifras', r'$100.000 COP', false),
 ];
 
-enum _UserFilter { all, pro, free, admins }
+enum _UserFilter { all, registered, guests, pro, free, admins }
 
 class AdminUsersPage extends StatefulWidget {
   final AdminDashboardController ctrl;
-  const AdminUsersPage({super.key, required this.ctrl});
+
+  /// Lleva a "Reservar a cliente" con sus datos ya escritos.
+  final void Function(String name, String phone, String note) onReserve;
+  const AdminUsersPage({
+    super.key,
+    required this.ctrl,
+    required this.onReserve,
+  });
 
   @override
   State<AdminUsersPage> createState() => _AdminUsersPageState();
@@ -114,8 +122,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     return _all.where((u) {
       final okFilter = switch (_filter) {
         _UserFilter.all => true,
+        _UserFilter.registered => !u.isGuest,
+        _UserFilter.guests => u.isGuest,
         _UserFilter.pro => _isActive(u),
-        _UserFilter.free => !_isActive(u),
+        _UserFilter.free => !u.isGuest && !_isActive(u),
         _UserFilter.admins => u.roleId == 1,
       };
       if (!okFilter) return false;
@@ -281,8 +291,34 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     ),
   );
 
+  void _reserveFor(UserRow? u) =>
+      widget.onReserve(u?.name ?? '', u?.phone ?? '', u?.note ?? '');
+
+  Future<void> _editGuest(UserRow u) async {
+    final saved = await editGuest(
+      context,
+      id: u.id,
+      name: u.name,
+      phone: u.phone,
+      note: u.note,
+    );
+    if (saved && mounted) await _load();
+  }
+
+  Future<void> _linkGuest(UserRow u) async {
+    final done = await linkGuest(
+      context,
+      guestId: u.id,
+      guestName: u.name,
+      userId: u.matchUserId!,
+      userName: u.matchUserName ?? '',
+    );
+    if (done && mounted) await _load();
+  }
+
   /// Ficha del usuario: datos, quién lo refirió y a quién refirió.
   Future<void> _showDetail(UserRow u) async {
+    if (u.isGuest) return _editGuest(u);
     Map<String, dynamic> d;
     try {
       d = await widget.ctrl.loadUserDetail(u.id);
@@ -488,6 +524,8 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   Widget build(BuildContext context) {
     final rows = _rows;
     final pro = _all.where(_isActive).length;
+    final guests = _all.where((u) => u.isGuest).length;
+    final registered = _all.length - guests;
     final admins = _all.where((u) => u.roleId == 1).length;
 
     return WebPage(
@@ -497,8 +535,14 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           children: [
             StatTile(
               label: 'Usuarios registrados',
-              value: '${_all.length}',
+              value: '$registered',
               icon: Icons.people_alt_outlined,
+            ),
+            StatTile(
+              label: 'Sin registrar',
+              value: '$guests',
+              icon: Icons.person_add_alt_1_outlined,
+              color: WebPalette.amber,
             ),
             StatTile(
               label: 'Con plan activo',
@@ -508,7 +552,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             ),
             StatTile(
               label: 'Sin plan',
-              value: '${_all.length - pro}',
+              value: '${registered - pro}',
               icon: Icons.person_outline_rounded,
               color: WebPalette.textMuted,
             ),
@@ -527,6 +571,11 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           icon: Icons.people_alt_outlined,
           actions: [
             WebIconButton(
+              icon: Icons.person_add_alt_1_outlined,
+              tooltip: 'Reservar para un cliente sin cuenta',
+              onPressed: () => _reserveFor(null),
+            ),
+            WebIconButton(
               icon: Icons.refresh_rounded,
               tooltip: 'Actualizar',
               onPressed: _loading ? null : _load,
@@ -543,6 +592,8 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   WebSegmented<_UserFilter>(
                     options: const [
                       (_UserFilter.all, 'Todos'),
+                      (_UserFilter.registered, 'Registrados'),
+                      (_UserFilter.guests, 'Sin registrar'),
                       (_UserFilter.pro, 'Con plan'),
                       (_UserFilter.free, 'Sin plan'),
                       (_UserFilter.admins, 'Admins'),
@@ -590,36 +641,73 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   ),
                   trailing: (u) => RowActions(
                     busy: _busyId == u.id,
-                    actions: [
-                      RowAction(
-                        Icons.workspace_premium_outlined,
-                        'Activar plan',
-                        () => _grantPlan(u),
-                      ),
-                      RowAction(
-                        Icons.swap_vert_circle_outlined,
-                        'Cambiar plan',
-                        () => _changePlan(u),
-                      ),
-                      RowAction(
-                        Icons.admin_panel_settings_outlined,
-                        u.roleId == 1
-                            ? 'Quitar administrador'
-                            : 'Hacer administrador',
-                        () => _changeRole(u),
-                      ),
-                      RowAction(
-                        Icons.delete_outline_rounded,
-                        'Eliminar',
-                        () => _delete(u),
-                        danger: true,
-                      ),
-                    ],
+                    actions: u.isGuest
+                        ? [
+                            RowAction(
+                              Icons.add_circle_outline_rounded,
+                              'Reservar números',
+                              () => _reserveFor(u),
+                            ),
+                            RowAction(
+                              Icons.sticky_note_2_outlined,
+                              'Datos y nota',
+                              () => _editGuest(u),
+                            ),
+                            if (u.matchUserId != null)
+                              RowAction(
+                                Icons.merge_rounded,
+                                'Pasar a su cuenta',
+                                () => _linkGuest(u),
+                              ),
+                            RowAction(
+                              Icons.delete_outline_rounded,
+                              'Eliminar',
+                              () => _delete(u),
+                              danger: true,
+                            ),
+                          ]
+                        : [
+                            RowAction(
+                              Icons.workspace_premium_outlined,
+                              'Activar plan',
+                              () => _grantPlan(u),
+                            ),
+                            RowAction(
+                              Icons.swap_vert_circle_outlined,
+                              'Cambiar plan',
+                              () => _changePlan(u),
+                            ),
+                            RowAction(
+                              Icons.admin_panel_settings_outlined,
+                              u.roleId == 1
+                                  ? 'Quitar administrador'
+                                  : 'Hacer administrador',
+                              () => _changeRole(u),
+                            ),
+                            RowAction(
+                              Icons.delete_outline_rounded,
+                              'Eliminar',
+                              () => _delete(u),
+                              danger: true,
+                            ),
+                          ],
                   ),
                   columns: [
                     WebColumn(
                       'Nombre',
-                      (u) => CellText(u.name, strong: true),
+                      (u) => u.note.isEmpty && u.matchUserId == null
+                          ? CellText(u.name, strong: true)
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CellText(u.name, strong: true),
+                                if (u.note.isNotEmpty)
+                                  CellText('Nota: ${u.note}'),
+                                if (u.matchUserId != null)
+                                  const CellText('Ya creó su cuenta'),
+                              ],
+                            ),
                       flex: 3,
                     ),
                     WebColumn('Celular', (u) => CellText(u.phone), flex: 2),
@@ -629,14 +717,19 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       flex: 2,
                     ),
                     WebColumn(
-                      'Rol',
-                      (u) => u.roleId == 1
+                      'Tipo',
+                      (u) => u.isGuest
+                          ? const StatusChip(
+                              label: 'Sin registrar',
+                              color: WebPalette.amber,
+                            )
+                          : u.roleId == 1
                           ? const StatusChip(
                               label: 'Admin',
                               color: WebPalette.violet,
                             )
                           : const StatusChip(
-                              label: 'Usuario',
+                              label: 'Registrado',
                               color: WebPalette.textMuted,
                             ),
                       flex: 2,
@@ -660,7 +753,11 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       ),
                       flex: 3,
                     ),
-                    WebColumn('Plan', (u) => CellText(_planLabel(u)), flex: 3),
+                    WebColumn(
+                      'Plan',
+                      (u) => CellText(u.isGuest ? 'No aplica' : _planLabel(u)),
+                      flex: 3,
+                    ),
                     WebColumn(
                       'Vence',
                       (u) => CellText(_expiryLabel(u)),
@@ -669,8 +766,8 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                     WebColumn(
                       'Estado',
                       (u) => StatusChip(
-                        label: _statusEs(u),
-                        color: _isActive(u)
+                        label: u.isGuest ? 'Puede jugar' : _statusEs(u),
+                        color: u.isGuest || _isActive(u)
                             ? WebPalette.emerald
                             : WebPalette.textFaint,
                       ),

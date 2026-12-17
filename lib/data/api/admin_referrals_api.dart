@@ -62,11 +62,7 @@ class AdminReferralsApi {
     final uri = Uri.parse('$baseUrl/api/admin/referrals/top');
 
     if (kDebugMode) {
-      final shortToken = token != null && token.length > 12
-          ? '${token.substring(0, 12)}...'
-          : '$token';
       debugPrint('[admin/referrals/top] -> GET $uri');
-      debugPrint('[admin/referrals/top] token(head)=$shortToken');
     }
 
     final res = await http
