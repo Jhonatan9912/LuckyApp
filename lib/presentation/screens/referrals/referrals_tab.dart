@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:base_app/balance/balance_cards.dart';
 import 'package:provider/provider.dart';
@@ -28,10 +29,13 @@ class ReferralsTab extends StatelessWidget {
               ),
 
               const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: UseBalanceCard(onChanged: () => p.load(refresh: true)),
-              ),
+              // Pagar suscripción con saldo solo en la web: en Android Google Play
+              // exige su propio sistema de cobro para las suscripciones.
+              if (kIsWeb)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: UseBalanceCard(onChanged: () => p.load(refresh: true)),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
