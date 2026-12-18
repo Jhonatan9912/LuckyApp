@@ -8,6 +8,7 @@ from functools import wraps
 from flask import Blueprint, Response, jsonify, request, send_file
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
+from app.services.notify.admin_alerts import alert_admins
 from app.db.database import db
 from app.security.guards import current_user_id, protect_blueprint_admin
 from app.services.admin.excel_report_service import build_excel_report
@@ -64,7 +65,12 @@ def state():
 def reserve():
     data = _body()
     result = gold.reserve(int(get_jwt_identity()), data.get("numbers"),
-                          data.get("total"), data.get("prize"), data.get("prizes"))
+                          data.get("total"), data.get("prize"), data.get("prizes"),
+                          use_balance=data.get("use_balance") is True)
+    ticket = result["ticket"]
+    if ticket["status"] == "pending":
+        alert_admins("gold", int(get_jwt_identity()), "Reserva Gold por aprobar",
+                     f"reservó en el Gold #{ticket['game_id']}")
     return jsonify({"ok": True, "data": result})
 
 

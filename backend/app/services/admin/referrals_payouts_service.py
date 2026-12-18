@@ -131,7 +131,6 @@ def list_commission_requests(
     q: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
-    order: str = "pr.requested_at DESC",
 ) -> Dict[str, Any]:
     """
     Lista solicitudes en payout_requests con filtros básicos.
@@ -158,7 +157,6 @@ def list_commission_requests(
         params["q"] = f"%{q}%"
 
     where_sql = " AND ".join(where)
-    order_sql = order if order.strip() else "pr.requested_at DESC"
 
     sql_items = text(f"""
         SELECT
@@ -202,7 +200,7 @@ def list_commission_requests(
         FROM public.payout_requests pr
         LEFT JOIN public.users u ON u.id = pr.user_id
         WHERE {where_sql}
-        ORDER BY {order_sql}
+        ORDER BY pr.requested_at DESC
         LIMIT :limit OFFSET :offset
     """)
 
@@ -297,6 +295,20 @@ def create_payment_batch(
         bad_status = [r["id"] for r in rows if (r["status"] or "") not in allowed]
         if bad_status:
             raise ValueError(f"Solo se pueden pagar solicitudes en estado 'requested'. No válidas: {bad_status}")
+
+        for r in rows:
+            parts = db.session.execute(text("""
+                SELECT commission_micros FROM referral_commissions
+                 WHERE status = 'in_withdrawal'
+                   AND (payout_request_id = :rid OR id IN (
+                        SELECT commission_id FROM payout_request_items
+                         WHERE payout_request_id = :rid))
+                 FOR UPDATE
+            """), {"rid": r["id"]}).scalars().all()
+            if sum(int(p) for p in parts) != int(r["amount_micros"] or 0):
+                raise ValueError(
+                    f"La solicitud {r['id']} no cuadra con sus comisiones: no se "
+                    "pagó nada. Recházala para que el usuario la pida de nuevo.")
 
         currencies = {(r["currency_code"] or "COP") for r in rows}
         if len(currencies) > 1:

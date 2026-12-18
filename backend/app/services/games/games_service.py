@@ -3,6 +3,7 @@ from typing import List, Tuple
 from flask import current_app
 from sqlalchemy import text
 from app.db.database import db
+from app.services.games import modes_service
 from app.models.game_models import Game
 from app.services.games.rounds import numbers_out_of_turn, pick_numbers
 from app.subscriptions.models import UserSubscription
@@ -16,10 +17,15 @@ import threading
 _rng = random.SystemRandom()
 from app.services.admin.games_service import time_text
 from app.services.notify.push_sender import send_bulk_push
+from app.security.guards import is_admin
 from app.subscriptions.service import get_status as get_sub_status  # 👈 NUEVO
 
 class NoNumbersAvailable(Exception):
     """No quedan 5 números sin reservar ni apartar."""
+
+class ModeClosed(Exception):
+    """El administrador bloqueó esa modalidad."""
+
 
 class ReservationsClosed(Exception):
     """Llegó la hora del sorteo: no se reparten más números."""
@@ -50,6 +56,8 @@ def _is_user_pro(user_id: int) -> bool:
       - status en estados que permiten acceso (active, canceled, grace, on_hold, paused)
     No depende de la columna is_active (evita quedarnos pegados).
     """
+    if is_admin(user_id):
+        return True
     try:
         sub = (
             UserSubscription.query
@@ -483,6 +491,10 @@ def generate_five_available(
             if len(own) == 5:
                 return active[0], own
 
+    blocked = modes_service.closed_message(digits)
+    if blocked:
+        raise ModeClosed(blocked)
+
     is_premium = user_id and _is_user_pro(int(user_id))
 
     # Usuario sin PRO: solo preview local, nunca crea juegos
@@ -526,16 +538,24 @@ def commit_selection_auto(user_id: int, numbers: List[int], digits: int = 3) -> 
             "error": f"Tu plan actual no permite jugar {digits} cifras."
         }
 
+    blocked = modes_service.closed_message(digits)
+    if blocked:
+        return {"ok": False, "code": "MODE_CLOSED", "error": blocked, "message": blocked}
+
     # Usa el juego abierto; crea uno solo si no existe
     gid = get_or_create_active_unscheduled_game_id(digits=digits, user_id=user_id)
 
     return commit_selection(user_id, gid, numbers)
 
-def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
+def commit_selection(user_id: int, game_id: int, numbers: List[int],
+                     by_admin: bool = False) -> dict:
     """
     Intenta guardar exactamente 5 números para el juego dado.
     - Si otro jugador tomó alguno, devuelve conflicto.
     - Si el juego se cerró en el camino, obliga a volver a jugar.
+
+    by_admin: el administrador reserva para un cliente sin cuenta, que no
+    tiene suscripción. Solo lo usan las rutas protegidas del administrador.
     """
     # Sanitizar entrada
     if len(numbers) != 5:
@@ -567,6 +587,11 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
     max_number = _max_number_for_digits(digits)
     capacity = _capacity_for_digits(digits)
 
+    blocked = modes_service.closed_message(digits)
+    if blocked:
+        db.session.rollback()
+        return {"ok": False, "code": "MODE_CLOSED", "error": blocked, "message": blocked}
+
     # Rango según tipo de juego (3 cifras → 0-999, 4 cifras → 0-9999)
     if any((n < 0 or n > max_number) for n in numbers):
         return {
@@ -575,14 +600,14 @@ def commit_selection(user_id: int, game_id: int, numbers: List[int]) -> dict:
         }
 
     # Todos los modos requieren suscripción activa con el plan correcto
-    if not _is_user_pro(user_id):
+    if not by_admin and not _is_user_pro(user_id):
         return {
             "ok": False,
             "code": "NOT_PREMIUM",
             "error": "Necesitas una suscripción para reservar."
         }
 
-    user_allowed_digits = _user_max_digits(user_id)
+    user_allowed_digits = 5 if by_admin else _user_max_digits(user_id)
     if digits > user_allowed_digits:
         return {
             "ok": False,

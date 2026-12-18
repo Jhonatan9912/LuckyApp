@@ -45,6 +45,12 @@ def list_users(q: Optional[str] = None, page: int = 1, per_page: int = 50) -> Di
                 u.role_id,
                 COALESCE(r.role_name, 'Desconocido') AS role,
 
+                -- clientes sin registrar y, si ya crearon cuenta, cuál es
+                u.is_guest,
+                u.admin_note,
+                acc.id                              AS match_user_id,
+                acc.name                            AS match_user_name,
+
                 -- datos crudos de suscripción (última fila por usuario)
                 sub.entitlement                     AS subscription_entitlement,
                 UPPER(COALESCE(sub.status,'NONE'))  AS subscription_status,
@@ -95,6 +101,8 @@ def list_users(q: Optional[str] = None, page: int = 1, per_page: int = 50) -> Di
                 ORDER BY rf.id ASC
                 LIMIT 1
                 ) refby ON TRUE
+                LEFT JOIN users acc ON u.is_guest AND acc.phone = u.phone
+                    AND NOT acc.is_guest AND acc.deleted_at IS NULL
         {where_sql}
         ORDER BY u.id DESC
         OFFSET :offset
@@ -142,6 +150,10 @@ def list_users(q: Optional[str] = None, page: int = 1, per_page: int = 50) -> Di
             NULL::text        AS subscription_product_id,
             NULL::text        AS referred_by_name,
             NULL::text        AS referred_by_code,
+            u.is_guest,
+            u.admin_note,
+            NULL::int         AS match_user_id,
+            NULL::text        AS match_user_name,
             'FREE'::text      AS subscription_label,
             {_WINS_SQL} AS wins
 
@@ -273,7 +285,7 @@ def _delete_blockers(uid: int) -> list[str]:
         SELECT 1 FROM referral_commissions
         WHERE referrer_user_id = :uid
           AND status IN ('available', 'requested', 'pending', 'grace', 'hold',
-                         'approved', 'accrued', 'in_withdrawal')
+                         'approved', 'accrued', 'in_withdrawal', 'in_use')
         LIMIT 1
     """, uid):
         reasons.append("tiene comisiones de referidos por pagar")

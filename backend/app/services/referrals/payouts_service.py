@@ -63,13 +63,30 @@ def reject_commissions_for_token(purchase_token: str, order_id: str | None = Non
     """
     if not purchase_token:
         return 0
-    find = """
-        SELECT id, status, payout_request_id FROM referral_commissions
+    main = db.session.execute(text("""
+        SELECT id, order_id FROM referral_commissions
          WHERE purchase_token = :token
            AND (CAST(:order_id AS TEXT) IS NULL OR order_id = :order_id)
          ORDER BY id DESC LIMIT 1
+    """), {"token": purchase_token, "order_id": order_id}).mappings().first()
+    if not main:
+        db.session.rollback()
+        return 0
+    # Si parte de la comisión se gastó o apartó, quedó en filas "#uso-"
+    parts = db.session.execute(text("""
+        SELECT id FROM referral_commissions
+         WHERE left(purchase_token, length(:prefix)) = :prefix
+           AND order_id IS NOT DISTINCT FROM :oid
+    """), {"prefix": f"{purchase_token}#uso-", "oid": main["order_id"]}).scalars().all()
+    return max([_reject_commission(int(i)) for i in [main["id"], *parts]])
+
+
+def _reject_commission(commission_id: int) -> int:
+    find = """
+        SELECT id, status, payout_request_id FROM referral_commissions
+         WHERE id = :id
     """
-    params = {"token": purchase_token, "order_id": order_id}
+    params = {"id": commission_id}
 
     for _ in range(5):
         seen = db.session.execute(text(find), params).mappings().first()
@@ -91,6 +108,15 @@ def reject_commissions_for_token(purchase_token: str, order_id: str | None = Non
         db.session.rollback()
     else:
         raise RuntimeError("la comisión cambia sin parar; Google reintentará")
+
+    if row["status"] == "in_use":
+        # Estaba apartada para una suscripción sin activar: se cancela la
+        # solicitud y se anula solo esta comisión
+        from app.services.referrals.balance_service import cancel_for_refund
+        cancel_for_refund(int(db.session.execute(text(
+            "SELECT balance_request_id FROM referral_commissions WHERE id = :id"),
+            {"id": row["id"]}).scalar()))
+        row = {**row, "status": "available"}
 
     if row["status"] not in ("pending", "available", "in_withdrawal"):
         if row["status"] == "paid":

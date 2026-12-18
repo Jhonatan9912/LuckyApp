@@ -28,8 +28,11 @@ from flask import current_app
 from sqlalchemy import text
 
 from app.db.database import db
+from app.security.guards import is_admin
 from app.services.admin.games_service import time_text
+from app.services.games import modes_service
 from app.services.games.rounds import numbers_out_of_turn
+from app.services.referrals import balance_service as balance
 
 log = logging.getLogger("gold")
 
@@ -114,6 +117,8 @@ _SCHEMA = [
     CREATE UNIQUE INDEX IF NOT EXISTS uq_gold_ticket_per_player
         ON gold_tickets (game_id, user_id) WHERE status <> 'rejected'
     """,
+    "ALTER TABLE gold_tickets "
+    "ADD COLUMN IF NOT EXISTS paid_with_balance BOOLEAN NOT NULL DEFAULT FALSE",
 ]
 
 # La hora del sorteo se guarda en hora de Colombia
@@ -260,6 +265,10 @@ def save_settings(data: dict, admin_id: int) -> Dict[str, Any]:
     else:
         # Las versiones anteriores no la envían: no se borra
         commission = (get_settings() or {}).get("referral_commission")
+
+    if commission and commission >= price * PICKS:
+        raise GoldError("INVALID", "La comisión por referido debe ser menor que lo "
+                        f"que paga el jugador ({money(price * PICKS)}).")
 
     method = data.get("method_type")
     if method not in METHODS:
@@ -421,6 +430,7 @@ def _ticket_json(row: dict) -> Dict[str, Any]:
         "status": row["status"],
         "status_label": STATUS_LABELS[row["status"]],
         "amount": int(row["amount"]),
+        "paid_with_balance": bool(row.get("paid_with_balance")),
         "created_at": row["created_at"].isoformat() if row["created_at"] else "",
     }
 
@@ -440,10 +450,12 @@ def player_state(user_id: int) -> Dict[str, Any]:
     """, gid=game["id"], uid=user_id)
     price = _fixed_for(game, settings, "price_per_number")
     prizes = _fixed_prizes(game, settings)
+    blocked = modes_service.closed_message("gold")
     state = {
         "configured": True,
         "game": {"id": game["id"], **_schedule(game),
-                 "accepting": not game["draw_passed"]},
+                 "accepting": not game["draw_passed"] and not blocked},
+        "mode_closed": blocked,
         "price_per_number": price,
         "total": price * PICKS,
         "prize": prizes[0],
@@ -451,8 +463,12 @@ def player_state(user_id: int) -> Dict[str, Any]:
         "payment": payment_info(settings),
         "board": board(_uses(game["id"])),
         "ticket": _ticket_json(mine) if mine else None,
+        # La reserva del administrador entra aprobada: no se le pide consignar
+        "auto_approved": is_admin(user_id),
     }
     db.session.commit()
+    balance.refresh()
+    state["balance"] = 0 if is_admin(user_id) else balance.available_cop(user_id)
     state["history"] = player_history(user_id)
     return state
 
@@ -483,7 +499,8 @@ def player_history(user_id: int) -> List[Dict[str, Any]]:
 
 def reserve(
     user_id: int, numbers: Any, expected_total: Any, expected_prize: Any = None,
-    expected_prizes: Any = None,
+    expected_prizes: Any = None, approved_by: Optional[int] = None,
+    use_balance: bool = False,
 ) -> Dict[str, Any]:
     if (not isinstance(numbers, list) or len(numbers) != PICKS
             or any(type(n) is not int or not 0 <= n < CAPACITY for n in numbers)
@@ -491,6 +508,9 @@ def reserve(
         raise GoldError("INVALID", f"Debes escoger exactamente {PICKS} números distintos.")
 
     _lock()
+    blocked = modes_service.closed_message("gold")
+    if blocked:
+        raise GoldError("MODE_CLOSED", blocked, 409)
     settings = get_settings()
     if not _ready(settings):
         raise GoldError("NOT_CONFIGURED", "Gold todavía no está disponible.", 409)
@@ -530,6 +550,32 @@ def reserve(
         VALUES (:gid, :uid, :numbers, :amount)
         RETURNING *
     """, gid=game["id"], uid=user_id, numbers=list(numbers), amount=price * PICKS)
+    # La del administrador, o la que él registra como ya pagada por un cliente,
+    # queda aprobada de una vez, sin comisión de referido
+    if approved_by is None and is_admin(user_id):
+        approved_by = user_id
+    if approved_by is not None:
+        row = _one("""
+            UPDATE gold_tickets
+            SET status = 'approved', reviewed_at = NOW(), reviewed_by = :uid
+            WHERE id = :id
+            RETURNING *
+        """, uid=approved_by, id=row["id"])
+    elif use_balance:
+        # La plata ya está en el sistema: se descuenta y queda aprobada, con la
+        # misma comisión de referido que cualquier reserva pagada
+        try:
+            balance.spend(user_id, int(row["amount"]))
+        except balance.BalanceError as e:
+            db.session.rollback()
+            raise GoldError(e.code, e.message, e.status)
+        row = _one("""
+            UPDATE gold_tickets
+            SET status = 'approved', reviewed_at = NOW(), paid_with_balance = TRUE
+            WHERE id = :id
+            RETURNING *
+        """, id=row["id"])
+        _referral_commission(row)
     db.session.commit()
     return {"ticket": _ticket_json(row), "payment": payment_info(settings)}
 
@@ -597,6 +643,9 @@ def admin_games() -> List[Dict[str, Any]]:
                g.scheduled_date, g.scheduled_time, g.winning_number,
                g.winning_number2, g.winning_number3,
                g.price_per_number, g.prize, g.prize2, g.prize3,
+               COALESCE(
+                   g.scheduled_date + COALESCE(g.scheduled_time, TIME '23:59:59')
+                       <= (NOW() AT TIME ZONE 'America/Bogota'), FALSE) AS draw_passed,
                COUNT(t.id) FILTER (WHERE t.status = 'pending')  AS pending,
                COUNT(t.id) FILTER (WHERE t.status = 'approved') AS approved,
                COUNT(t.id) FILTER (WHERE t.status = 'rejected') AS rejected,
@@ -629,6 +678,7 @@ def admin_games() -> List[Dict[str, Any]]:
         "winning_number": r["winning_number"],
         "winning_numbers": winning_list(r),
         "closed": r["winning_number"] is not None,
+        "draw_passed": bool(r["draw_passed"]),
         "price_per_number": r["price_per_number"],
         "prize": r["prize"],
         "prizes": prizes_of(r),
@@ -747,6 +797,7 @@ def _referral_commission(ticket: dict) -> Optional[Dict[str, Any]]:
             referrer = _referrer_of(ticket["user_id"])
             if referrer is None:
                 return None
+            value = min(int(value), int(ticket["amount"]))
             reference = f"gold-ticket-{ticket['id']}"
             # Mismas columnas que las comisiones de suscripción. El pago se
             # confirmó a mano ("manual_offline") y es un valor fijo: percent 0
@@ -779,9 +830,13 @@ def review_ticket(ticket_id: int, approve: bool, admin_id: int) -> Dict[str, Any
     ticket = _one("SELECT * FROM gold_tickets WHERE id = :id", id=ticket_id)
     if ticket is None:
         raise GoldError("NOT_FOUND", "La reserva no existe.", 404)
-    _open_game_or_error(ticket["game_id"])
+    game = _open_game_or_error(ticket["game_id"])
     if ticket["status"] != "pending":
         raise GoldError("ALREADY_REVIEWED", "Esa reserva ya fue revisada.", 409)
+    # Con el sorteo cumplido nadie más entra: el resultado ya podría saberse
+    if approve and game["draw_passed"]:
+        raise GoldError("DRAW_PASSED", "Ya llegó la hora del sorteo: no se pueden "
+                        "aprobar más pagos. Solo puedes rechazar la reserva.", 409)
 
     row = _one("""
         UPDATE gold_tickets
@@ -826,7 +881,14 @@ def schedule_game(game_id: int, data: dict) -> None:
         raise GoldError("INVALID", "Indica la fecha y la hora del sorteo.")
 
     _lock()
-    _open_game_or_error(game_id)
+    if _open_game_or_error(game_id)["draw_passed"]:
+        raise GoldError("DRAW_PASSED", "Ya llegó la hora del sorteo: no se puede "
+                        "reprogramar. Solo puedes publicar el ganador.", 409)
+    if db.session.execute(text(
+            "SELECT CAST(:d AS date) + CAST(:t AS time) "
+            "<= (NOW() AT TIME ZONE 'America/Bogota')"), {"d": date, "t": time}).scalar():
+        raise GoldError("INVALID", "La fecha y hora del sorteo deben ser posteriores "
+                        "a este momento.")
     db.session.execute(text("""
         UPDATE gold_games
         SET lottery_id = :lid, lottery_name = :name,

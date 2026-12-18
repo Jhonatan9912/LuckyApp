@@ -3,12 +3,14 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from flask import send_file, abort, current_app
 from sqlalchemy import text
+from app.services.notify.admin_alerts import alert_admins
 from app.db.database import db
 from app.security.guards import admin_required
 from app.services.referrals.referral_service import (
     get_summary_for_user,
     get_referrals_for_user,
 )
+from app.services.referrals import balance_service as balance
 from app.services.referrals.payouts_service import get_payout_totals
 
 # Blueprint del usuario actual: /api/me/referrals
@@ -52,6 +54,27 @@ def my_referrals_list():
 
     items = get_referrals_for_user(user_id, limit=limit, offset=offset)
     return jsonify(items), 200
+
+# Usar el saldo de comisiones: consultar y pedir una suscripción con él
+@referrals_bp.get("/balance")
+@jwt_required()
+def my_balance():
+    return jsonify({"ok": True, "data": balance.my_state(int(get_jwt_identity()))})
+
+
+@referrals_bp.post("/balance/plan")
+@jwt_required()
+def my_balance_plan():
+    data = request.get_json(silent=True) or {}
+    try:
+        balance.request_plan(int(get_jwt_identity()), str(data.get("product_id") or ""))
+    except balance.BalanceError as e:
+        return jsonify({"ok": False, "code": e.code, "error": e.message,
+                        "message": e.message}), e.status
+    alert_admins("plan", int(get_jwt_identity()), "Suscripción con saldo",
+                 "pide una suscripción pagada con su saldo")
+    return jsonify({"ok": True, "data": None})
+
 
 # GET /api/me/referrals/payouts/summary?currency=COP
 @referrals_bp.get("/payouts/summary")

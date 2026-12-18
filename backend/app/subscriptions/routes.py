@@ -155,6 +155,11 @@ def subscription_manual_grant():
         days_int = 30
     days_int = min(days_int, 3660)
 
+    from app.services.admin.guests_service import is_guest
+    if is_guest(int(user_id)):
+        return jsonify({"ok": False,
+                        "error": "Un cliente sin registrar no usa planes"}), 400
+
     try:
         from app.subscriptions.service import manual_grant_pro
         out = manual_grant_pro(int(user_id), product_id, days=days_int)
@@ -185,6 +190,11 @@ def subscription_admin_set():
     product_id = (body.get("product_id") or body.get("productId") or "").strip()
     if not user_id or not product_id:
         return jsonify({"ok": False, "code": "MISSING_FIELDS"}), 400
+
+    from app.services.admin.guests_service import is_guest
+    if is_guest(int(user_id)):
+        return jsonify({"ok": False,
+                        "error": "Un cliente sin registrar no usa planes"}), 400
 
     try:
         from app.subscriptions.service import admin_set_plan

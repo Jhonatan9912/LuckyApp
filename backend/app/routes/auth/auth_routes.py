@@ -1,6 +1,7 @@
 # backend/app/routes/auth/auth_routes.py
 from flask import Blueprint, request, jsonify, current_app
 from datetime import timedelta
+import time
 from flask_jwt_extended import (
     create_access_token,
     create_refresh_token,   # <-- NUEVO
@@ -18,10 +19,27 @@ from app.security.guards import (
 import os
 import re
 
-# Límites de intentos de login (ajustables por variables de entorno)
-_LOGIN_PER_ACCOUNT = int(os.getenv("LOGIN_MAX_PER_ACCOUNT", "8"))      # por celular / 15 min
+# Límites de intentos de login (ajustables por variables de entorno).
+# El límite corto es por celular y conexión: quien se equivoque a propósito con
+# el celular de otro solo se bloquea a sí mismo. El total por celular es más
+# amplio y frena ataques repartidos entre muchas conexiones.
+_LOGIN_PER_ACCOUNT = int(os.getenv("LOGIN_MAX_PER_ACCOUNT", "8"))      # celular+IP / 15 min
+_LOGIN_PER_ACCOUNT_TOTAL = int(os.getenv("LOGIN_MAX_PER_ACCOUNT_TOTAL", "40"))
 _LOGIN_PER_IP = int(os.getenv("LOGIN_MAX_PER_IP", "60"))               # por IP / 15 min
 _LOGIN_WINDOW = 15 * 60
+
+# La sesión se cierra tras 90 días sin usar la app; usándola, se renueva sola
+_REFRESH_DAYS = 90
+_RENEW_AFTER_DAYS = 30
+_DAY = 86400
+
+
+def _new_refresh(identity: str, rid: int) -> str:
+    return create_refresh_token(
+        identity=identity,
+        additional_claims={"rid": rid},
+        expires_delta=timedelta(days=_REFRESH_DAYS),
+    )
 
 auth_bp = Blueprint("auth_bp", __name__, url_prefix="/api/auth")
 
@@ -45,12 +63,16 @@ def login():
     # Frena ataques de fuerza bruta: por cuenta (últimos 10 dígitos) y por IP.
     phone_key = re.sub(r"\D", "", phone)[-10:]
     account_key = f"login:acct:{phone_key}"
-    ip_blocked = rate_limited(f"login:ip:{client_ip()}", _LOGIN_PER_IP, _LOGIN_WINDOW)
-    if ip_blocked or rate_limited(account_key, _LOGIN_PER_ACCOUNT, _LOGIN_WINDOW):
+    pair_key = f"login:pair:{phone_key}:{client_ip()}"
+    # En este orden: una conexión ya bloqueada no sigue sumando al total
+    if (rate_limited(f"login:ip:{client_ip()}", _LOGIN_PER_IP, _LOGIN_WINDOW)
+            or rate_limited(pair_key, _LOGIN_PER_ACCOUNT, _LOGIN_WINDOW)
+            or rate_limited(account_key, _LOGIN_PER_ACCOUNT_TOTAL, _LOGIN_WINDOW)):
         return too_many_requests()
 
     try:
         user = login_with_phone(phone, password)   # user incluye role_id
+        reset_rate_limit(pair_key)
         reset_rate_limit(account_key)
 
         # === USA el role_id REAL; si viene None, default 2 (estándar) ===
@@ -64,12 +86,7 @@ def login():
             expires_delta=timedelta(hours=12),
         )
 
-        # Refresh MUY largo (revocable). Ajusta si quieres menos tiempo.
-        refresh_token = create_refresh_token(
-            identity=str(user["id"]),
-            additional_claims={"rid": rid},
-            expires_delta=timedelta(days=3650),  # ~10 años
-        )
+        refresh_token = _new_refresh(str(user["id"]), rid)
 
         return jsonify({
             "ok": True,
@@ -97,6 +114,12 @@ def refresh():
     Intercambia un refresh token válido por un nuevo access token.
     """
     uid_str = get_jwt_identity()
+    claims = get_jwt() or {}
+    age = time.time() - int(claims.get("iat", 0))
+    # Las sesiones antiguas se emitieron por 10 años: valen como las nuevas
+    if age > _REFRESH_DAYS * _DAY:
+        return jsonify({"ok": False,
+                        "error": "Tu sesión venció. Inicia sesión de nuevo."}), 401
     # El rol se lee de la BD: si a un admin le quitan el rol, su próximo
     # token ya no lo tendrá. Si el usuario fue eliminado, no se renueva.
     rid = get_role_id(_to_int(uid_str, 0))
@@ -108,7 +131,12 @@ def refresh():
         additional_claims={"rid": rid},
         expires_delta=timedelta(hours=12),
     )
-    return jsonify({"ok": True, "access_token": new_access, "token_type": "Bearer"}), 200
+    body = {"ok": True, "access_token": new_access, "token_type": "Bearer"}
+    long_lived = (int(claims.get("exp", 0)) - int(claims.get("iat", 0))
+                  > (_REFRESH_DAYS + 1) * _DAY)
+    if long_lived or age > _RENEW_AFTER_DAYS * _DAY:
+        body["refresh_token"] = _new_refresh(str(uid_str), rid)
+    return jsonify(body), 200
 
 @auth_bp.post("/logout")
 @jwt_required()

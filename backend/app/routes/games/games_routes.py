@@ -28,7 +28,14 @@ from app.services.notify.notifications_service import (
 # Resolver user_id unificado (session → bearer → X-USER-ID)
 from app.security.auth_utils import resolve_user_id as _resolve_user_id
 
+from app.services.games import modes_service
+
 games_bp = Blueprint("games_bp", __name__, url_prefix="/api/games")
+
+
+@games_bp.get("/modes")
+def play_modes():
+    return jsonify({"ok": True, "data": {"open": modes_service.open_modes()}}), 200
 
 
 @games_bp.post("/generate")
@@ -81,6 +88,9 @@ def generate():
             }
         }), 200
 
+    except games_service.ModeClosed as e:
+        db.session.rollback()
+        return jsonify({"ok": False, "code": "NO_NUMBERS", "message": str(e)}), 409
     except games_service.ReservationsClosed:
         db.session.rollback()
         # Las apps ya instaladas solo muestran el mensaje del código NO_NUMBERS

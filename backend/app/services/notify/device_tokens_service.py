@@ -19,7 +19,7 @@ def _now(): return datetime.now(timezone.utc)
 def register_device_token(*, user_id:int, device_token:str, platform:str|None) -> DeviceToken:
     if not device_token:
         raise ValueError("device_token requerido")
-    platform = (platform or "unknown").strip().lower() or "unknown"
+    platform = _plat(platform)
 
     existing = db.session.scalar(select(DeviceToken).where(DeviceToken.device_token == device_token))
     if existing:

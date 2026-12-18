@@ -1,5 +1,6 @@
 # backend/app/services/auth/auth_service.py
 import re
+from sqlalchemy import text
 from flask import current_app
 from werkzeug.security import check_password_hash, generate_password_hash
 from app.models.user import User
@@ -102,7 +103,9 @@ def login_with_phone(phone: str, password: str) -> dict:
     user = None
     matched_phone = None
     for p in candidates:
-        u = User.query.filter_by(phone=p).first()
+        # Los clientes sin registrar comparten la tabla, pero nunca entran
+        u = User.query.filter(
+            User.phone == p, text("users.is_guest IS NOT TRUE")).first()
         if u:
             user = u
             matched_phone = p

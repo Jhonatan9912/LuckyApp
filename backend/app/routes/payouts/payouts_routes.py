@@ -3,6 +3,7 @@ from flask import Blueprint, jsonify, request, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 
 from app.db.database import db
+from app.services.notify.admin_alerts import alert_admins
 from app.services.payouts.payouts_service import (
     create_payout_request,
     ALLOWED_TYPES,
@@ -61,6 +62,9 @@ def create_request():
             observations=observations,
         )
         db.session.commit()  # 👈 COMMIT REAL DEL REQUEST HTTP
+        cop = int(out["amount_micros"]) // 1_000_000
+        alert_admins("withdrawal", user_id, "Solicitud de retiro",
+                     "pide retirar $" + f"{cop:,}".replace(",", "."))
         return jsonify({"ok": True, "item": out}), 201
     except ValueError as e:
         db.session.rollback()
